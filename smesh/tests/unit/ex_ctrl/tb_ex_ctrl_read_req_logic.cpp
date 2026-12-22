@@ -14,7 +14,7 @@
 
 namespace {
 
-constexpr int kCaseCount = 8;
+constexpr int kCaseCount = 14;
 
 struct ReadReqCase {
   const char* name = "";
@@ -149,6 +149,35 @@ ReadReqCase readReqCase(int index) {
       test.expected_accum_val[0] = 1;
       test.expected_accum_addr[0] = 3;
       break;
+
+    case 8:
+    case 9:
+    case 10:
+    case 11:
+    case 12:
+    case 13: {
+      // Keep the selected Accum bank ready while the control queue is full,
+      // then free the queue. Exercise each operand independently.
+      const auto operand = (index - 8) / 2;
+      const bool released = (index - 8) % 2 == 1;
+      test.name = operand == 0 ? (released ? "A Accum released" : "A Accum blocked") :
+                  operand == 1 ? (released ? "B Accum released" : "B Accum blocked") :
+                                 (released ? "D Accum released" : "D Accum blocked");
+      test.start_a = bit(operand == 0);
+      test.start_b = bit(operand == 1);
+      test.start_d = bit(operand == 2);
+      test.a_from_acc = test.b_from_acc = test.d_from_acc = 1;
+      test.a_addr = smesh::makeAccAddr(3);
+      test.b_addr = smesh::makeAccAddr(1);
+      test.cntl_rdy = bit(released);
+      clearExpectedRequests(test);
+      if (released) {
+        const auto bank = operand == 2 ? 1 : 0;
+        test.expected_accum_val[bank] = 1;
+        test.expected_accum_addr[bank] = operand == 0 ? 3 : operand == 1 ? 1 : 2;
+      }
+      break;
+    }
 
     default:
       test.name = "invalid case";

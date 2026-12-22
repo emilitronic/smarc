@@ -107,7 +107,8 @@ void ExCtrlReadReqLogic::updateRequests() {
                         d_row_is_not_all_zeros != 0;
 
     const auto selected_addr = read_b ? b_addr : read_d ? d_addr : a_addr;
-    accum_read_req_val[bank]           = bit(read_a || read_b || read_d);
+    // A read must have space for its matching mesh-control packet.
+    accum_read_req_val[bank]           = bit((read_a || read_b || read_d) && cntl_rdy != 0);
     accum_read_req_addr[bank]          = selected_addr.acc_row();
     accum_read_req_scale[bank]         = acc_scale;
     accum_read_req_full[bank]          = 0;
