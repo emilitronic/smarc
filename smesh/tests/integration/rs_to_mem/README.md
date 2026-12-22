@@ -216,6 +216,12 @@ nonzero exit status. It is not registered as a passing CTest regression:
 - `loop_ws_dma`: one tile loaded from DRAM and stored back to DRAM.
 - `loop_ws_dma_i2`: two output tiles with a shared B tile.
 - `loop_ws_dma_k2`: two products accumulated into one output tile.
+- `loop_ws_shared_spad` and `loop_ws_separate_spad`: consecutive K=2 matmuls
+  with different operands, using either the same or separate SPAD regions;
+  both Accum results and DRAM outputs are checked.
+- `loop_ws_store_only`: a compute-only loop followed by a store-only loop
+  that writes its result to DRAM. These three cases run at DIM=4 with both
+  8-byte and 4-byte memory beats.
 
 **LoopConv workloads**
 

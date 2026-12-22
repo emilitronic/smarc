@@ -1204,6 +1204,90 @@ RsMemTestCase makeLoopWsDmaK2Case() {
   return test;
 }
 
+// Consecutive K=2 loops either share a SPAD region, use separate regions,
+// or split one computation into a compute-only loop and a store-only loop.
+RsMemTestCase makeLoopWsOverlapCase(bool shared, bool store_only = false) {
+  RsMemTestCase test{};
+  test.name = store_only ? "loop_ws_store_only" :
+      shared ? "loop_ws_shared_spad" : "loop_ws_separate_spad";
+  test.description = store_only ? "Compute-only LOOP_WS followed by store-only LOOP_WS" :
+      shared ? "Consecutive matmuls overwrite the same SPAD operand rows" :
+               "Consecutive matmuls use separate SPAD operand regions";
+  test.max_cycles = 1200;
+  test.drain_cycles = 16;
+  test.expect_loop_release = true;
+
+  constexpr unsigned k_tiles = 2;
+  constexpr auto inner = k_tiles * kDim;
+  constexpr std::uint64_t a_base = 0x80004000;
+  constexpr std::uint64_t b_base = 0x80005000;
+  constexpr std::uint64_t d_base = 0x80006000;
+  constexpr std::uint64_t c_base = 0x80007000;
+  constexpr std::uint64_t job_stride = 0x4000;
+  test.program = dmaLoopProgram(1, k_tiles, a_base, b_base, d_base, c_base);
+  test.program.resize(5); // Configure the controllers once for both jobs.
+
+  const auto append_loop = [&](unsigned job, bool only_store) {
+    const auto offset = job * job_stride;
+    const auto flags = (1ull << 2) | 1ull; // narrow D, accumulate into loaded D
+    const auto placement = shared || store_only ? (1ull << 18) | (1ull << 16) : 0ull;
+    test.program.push_back(loopCommand(SmeshFunct::LoopWsBounds, 0,
+        (std::uint64_t{k_tiles} << 32) | (1ull << 16) | 1ull));
+    test.program.push_back(loopCommand(SmeshFunct::LoopWsAddrsAb,
+        only_store ? 0 : a_base + offset, only_store ? 0 : b_base + offset));
+    test.program.push_back(loopCommand(SmeshFunct::LoopWsAddrsDc,
+        only_store ? 0 : d_base + offset, store_only && !only_store ? 0 : c_base + offset));
+    test.program.push_back(loopCommand(SmeshFunct::LoopWsStridesAb, inner, kDim));
+    test.program.push_back(loopCommand(SmeshFunct::LoopWsStridesDc, kDim, kDim));
+    test.program.push_back(loopCommand(SmeshFunct::LoopWs, flags | placement,
+        only_store ? 0x78ull : store_only ? 1ull << 7 : 0));
+  };
+  append_loop(0, false);
+  append_loop(store_only ? 0 : 1, store_only);
+
+  for (unsigned job = 0; job < (store_only ? 1u : 2u); ++job) {
+    const auto offset = job * job_stride;
+    std::array<std::array<Elem, inner>, kDim> a{};
+    std::array<MeshInputRow, inner> b{};
+    std::vector<MeshAccumRow> c;
+    for (std::size_t r = 0; r < kDim; ++r) {
+      for (std::size_t k = 0; k < inner; ++k) {
+        a[r][k] = static_cast<Elem>(static_cast<int>((3 * r + k + 2 * job) % 7) - 3);
+      }
+      test.dram_initial.push_back({a_base + offset + r * inner,
+          std::vector<std::uint8_t>(a[r].begin(), a[r].end())});
+    }
+    for (std::size_t k = 0; k < inner; ++k) {
+      for (std::size_t col = 0; col < kDim; ++col) {
+        b[k][col] = static_cast<Elem>(static_cast<int>((k + 2 * col + 3 * job) % 5) - 2);
+      }
+      test.dram_initial.push_back({b_base + offset + k * kDim, rowBytes(b[k])});
+    }
+    for (std::size_t r = 0; r < kDim; ++r) {
+      MeshInputRow d{}, narrow{};
+      MeshAccumRow result{};
+      for (std::size_t col = 0; col < kDim; ++col) {
+        d[col] = static_cast<Elem>(1 + job + r + col);
+        Acc sum = d[col];
+        for (std::size_t k = 0; k < inner; ++k) sum += a[r][k] * b[k][col];
+        result[col] = sum;
+        narrow[col] = static_cast<Elem>(sum);
+      }
+      c.push_back(result);
+      test.dram_initial.push_back({d_base + offset + r * kDim, rowBytes(d)});
+      test.dram_initial.push_back({c_base + offset + r * kDim,
+          std::vector<std::uint8_t>(kDim, 0x5a)});
+      test.expected_dram.push_back({c_base + offset + r * kDim, rowBytes(narrow)});
+    }
+    test.expected_results.push_back({makeAccAddr(job * (kAccRows / 2)), c});
+  }
+  test.expected_completion_tags.push_back(3);
+  for (unsigned tag = 5; tag <= (store_only ? 13u : 22u); ++tag) {
+    test.expected_completion_tags.push_back(tag);
+  }
+  return test;
+}
+
 // One 4-element accumulator row occupies 16 DRAM bytes, or two memory beats.
 RsMemTestCase makeFullWidthAccumLoadCase() {
   RsMemTestCase test{};
@@ -1666,6 +1750,11 @@ std::vector<RsMemTestCase> rsMemTestCases() {
   if (kDim == 4) tests.push_back(makeLoopConvPaddingCase());
   if (kDim == 4) tests.push_back(makeLoopConvImagesCase());
   if (kDim == 4) tests.push_back(makeSharedAccumReadCase());
+  if (kDim == 4) {
+    tests.push_back(makeLoopWsOverlapCase(true));
+    tests.push_back(makeLoopWsOverlapCase(false));
+    tests.push_back(makeLoopWsOverlapCase(true, true));
+  }
   if (kDim == 8) tests.push_back(makeDim8LoadsCase());
   if (kMemBeatBytes == 4) {
     auto posted = makeLoopWsDmaCase();
