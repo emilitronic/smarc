@@ -342,6 +342,16 @@ active `DmaReadReq`, the measured `execution_cycles` are:
 
 These are reference measurements taken before enabling overlap between
 different `DmaReadReq` packets, not fixed timing assertions.
+
+After enabling overlap between up to 16 active read requests (with a shared
+limit of 16 outstanding memory beats), the same tests measure:
+
+| Test | 8-byte beats | 4-byte beats |
+| --- | ---: | ---: |
+| `loop_ws_dma_latency40` | 212 | 212 |
+| `loop_ws_dma_k2_latency40` | 221 | 221 |
+| `loop_conv_temporal3_latency40` | 276 | 277 |
+
 Run all six cases and display their timing summaries with:
 
 ```bash

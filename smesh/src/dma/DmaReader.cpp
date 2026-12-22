@@ -49,35 +49,41 @@ void DmaReader::update() {
   if (!mem_resp.empty()) {
     const auto resp = mem_resp.pop();
     const auto id = static_cast<std::uint16_t>(resp.id);
-    const auto offset = std::size_t{id} * kMemBeatBytes;
-    assert_always(state.active_valid == 1 && state.outstanding > 0 &&
-                  id < kBeatSlots && offset < state.bytes_requested &&
-                  offset >= state.bytes_received && state.beats[id].valid == 0 &&
-                  !(state.beat_bytes != 0 && id == state.bytes_received / kMemBeatBytes),
+    const auto slot = id / kBeatSlots;
+    const auto beat = id % kBeatSlots;
+    const auto offset = beat * kMemBeatBytes;
+    assert_always(slot < kRequestSlots && state.outstanding > 0 &&
+                  (slot + kRequestSlots - state.head) % kRequestSlots < state.count,
+                  "DmaReader response for inactive request slot");
+    auto& request = state.requests[slot];
+    assert_always(offset < request.bytes_requested && request.beats[beat].valid == 0 &&
+                  (slot != state.head || (offset >= state.bytes_received &&
+                   !(state.beat_bytes != 0 && beat == state.bytes_received / kMemBeatBytes))),
                   "DmaReader unexpected memory response ID");
     assert_always(static_cast<std::uint8_t>(resp.err) == 0, "DmaReader memory response reported an error");
-    state.beats[id].data = static_cast<std::uint64_t>(resp.rdata);
-    state.beats[id].valid = 1;
+    request.beats[beat].data = static_cast<std::uint64_t>(resp.rdata);
+    request.beats[beat].valid = 1;
     --state.outstanding;
     state_changed = true;
     trace("dma_reader: response data=0x%llx xact_id=%u cmd_id=%u outstanding=%u\n",
           static_cast<unsigned long long>(resp.rdata), unsigned(id),
-          unsigned(state.active.cmd_id), unsigned(state.outstanding));
+          unsigned(request.active.cmd_id), unsigned(state.outstanding));
   }
 
   // Feed the row assembler the next beat in address order, not arrival order.
+  auto& head = state.requests[state.head];
   const auto next_beat = state.bytes_received / kMemBeatBytes;
-  if (state.active_valid == 1 && state.beat_bytes == 0 &&
-      state.bytes_received < state.total_bytes && state.beats[next_beat].valid == 1) {
-    state.beat_data   = state.beats[next_beat].data;
+  if (state.count != 0 && state.beat_bytes == 0 &&
+      state.bytes_received < head.total_bytes && head.beats[next_beat].valid == 1) {
+    state.beat_data   = head.beats[next_beat].data;
     state.beat_bytes  = static_cast<std::uint16_t>(std::min<std::size_t>(
-        kMemBeatBytes, state.total_bytes - state.bytes_received));
+        kMemBeatBytes, head.total_bytes - state.bytes_received));
     state.beat_offset = 0;
-    state.beats[next_beat].valid = 0;
+    head.beats[next_beat].valid = 0;
     state_changed = true;
   }
 
-  const auto element_bytes = state.active.has_acc_bitwidth == 1 ? sizeof(Acc) : sizeof(Elem);
+  const auto element_bytes = head.active.has_acc_bitwidth == 1 ? sizeof(Acc) : sizeof(Elem);
   const auto row_bytes     = kDim * element_bytes; // bytes that make up a complete row
 
   // assemble received data: move bytes from saved memory beat into current o/p row one byte at a time
@@ -88,20 +94,20 @@ void DmaReader::update() {
     ++state.bytes_received;
     state_changed = true;
     // when row is filled or all bytes for active req have been received, form a DmaReadResp and place it in pending buffer
-    if (state.row_fill == row_bytes || state.bytes_received == state.total_bytes) {
+    if (state.row_fill == row_bytes || state.bytes_received == head.total_bytes) {
       const auto cols      = state.row_fill / element_bytes; // how many elements are present
       const auto row_index = (state.bytes_received - state.row_fill) / row_bytes;
       DmaReadResp row{};
       row.data             = state.row_data;
-      row.laddr            = state.active.laddr + row_index * static_cast<std::uint16_t>(state.active.block_stride);
+      row.laddr            = head.active.laddr + row_index * static_cast<std::uint16_t>(head.active.block_stride);
       row.mask             = u32((std::uint64_t{1} << cols) - 1u);
-      row.has_acc_bitwidth = state.active.has_acc_bitwidth;
-      row.scale            = state.active.scale;
-      row.repeats          = state.active.repeats;
+      row.has_acc_bitwidth = head.active.has_acc_bitwidth;
+      row.scale            = head.active.scale;
+      row.repeats          = head.active.repeats;
       row.len              = u16(cols);
       row.bytes_read       = u16(state.row_fill);
-      row.pixel_repeats    = state.active.pixel_repeats;
-      row.cmd_id           = state.active.cmd_id;
+      row.pixel_repeats    = head.active.pixel_repeats;
+      row.cmd_id           = head.active.cmd_id;
       row.last             = 1;
       // append completed row to pending buffer
       if (pending_count == 0) pending.first = row;
@@ -124,42 +130,55 @@ void DmaReader::update() {
     state_changed     = true;
   }
 
-  // mark active read req to DmaReader as finished once all its bytes have been consumed
-  if (state.active_valid == 1 && state.bytes_received == state.total_bytes && state.beat_bytes == 0 && state.outstanding == 0) {
-    state.active_valid = 0;
+  // Retire the head after all its bytes have reached the output row buffer.
+  if (state.count != 0 && state.bytes_received == head.total_bytes && state.beat_bytes == 0) {
+    trace("dma_reader: retire slot=%u cmd_id=%u\n", unsigned(state.head), unsigned(head.active.cmd_id));
+    state.head = (state.head + 1) % kRequestSlots;
+    --state.count;
+    state.bytes_received = 0;
     state_changed      = true;
   }
   
-  // Capture a new request when idle; its data source can wait for capacity.
-  if (state.active_valid == 0 && !req_in.empty()) {
-    state                        = ReaderState{};
-    state.active                 = req_in.pop();
-    assert_always(state.active.all_zeros == 0,
+  // Capture the next read request into a free slot at the tail of the queue.
+  if (state.count < kRequestSlots && !req_in.empty()) {
+    const auto tail = (state.head + state.count) % kRequestSlots;
+    auto& request = state.requests[tail];
+    request = RequestSlot{};
+    request.active = req_in.pop();
+    assert_always(request.active.all_zeros == 0,
                   "Zero-fill requests must use ZeroWriter, not DmaReader");
-    const auto bytes_per_element = state.active.has_acc_bitwidth == 1 ? sizeof(Acc) : sizeof(Elem);
-    state.total_bytes            = static_cast<std::uint32_t>(state.active.cols) * bytes_per_element;
-    assert_always(state.total_bytes > 0 && state.total_bytes <= kMaxReadBytes, "DmaReader request exceeds its configured row capacity");
-    assert_always(state.active.cols <= kDim || state.active.block_stride > 0, "DmaReader needs a local block stride for multi-row requests");
-    state.active_valid           = 1;
+    const auto bytes_per_element = request.active.has_acc_bitwidth == 1 ? sizeof(Acc) : sizeof(Elem);
+    request.total_bytes = static_cast<std::uint32_t>(request.active.cols) * bytes_per_element;
+    assert_always(request.total_bytes > 0 && request.total_bytes <= kMaxReadBytes, "DmaReader request exceeds its configured row capacity");
+    assert_always(request.active.cols <= kDim || request.active.block_stride > 0, "DmaReader needs a local block stride for multi-row requests");
+    ++state.count;
     state_changed                = true;
+    trace("dma_reader: accept slot=%u cmd_id=%u bytes=%u\n", unsigned(tail),
+          unsigned(request.active.cmd_id), unsigned(request.total_bytes));
   }
 
-  // Issue another memory beat without waiting for previous responses.
-  if (state.active_valid == 1 && state.outstanding < kDefaultConfig.max_in_flight_mem_reqs &&
-      state.bytes_requested < state.total_bytes && !mem_req.full()) {
-    const auto beat_bytes = static_cast<std::uint16_t>(std::min<std::size_t>(kMemBeatBytes, state.total_bytes - state.bytes_requested));
-    smem::MemReq req{};
-    req.addr  = state.active.vaddr + state.bytes_requested;
-    req.size  = u16(beat_bytes);
-    req.write = false;
-    req.id    = u16(state.bytes_requested / kMemBeatBytes);
-    mem_req.push(req);
-    ++state.outstanding;
-    state.bytes_requested += beat_bytes;
-    state_changed = true;
-    trace("dma_reader: read addr=0x%llx bytes=%u xact_id=%u cmd_id=%u outstanding=%u\n",
-          static_cast<unsigned long long>(req.addr), static_cast<unsigned>(req.size),
-          static_cast<unsigned>(req.id), unsigned(state.active.cmd_id), unsigned(state.outstanding));
+  // Issue one beat from the oldest request that still needs memory requests.
+  // Requests whose beats are all issued do not block younger requests.
+  if (state.outstanding < kDefaultConfig.max_in_flight_mem_reqs && !mem_req.full()) {
+    for (std::size_t n = 0; n < state.count; ++n) {
+      const auto slot = (state.head + n) % kRequestSlots;
+      auto& request = state.requests[slot];
+      if (request.bytes_requested == request.total_bytes) continue;
+      const auto beat_bytes = static_cast<std::uint16_t>(std::min<std::size_t>(kMemBeatBytes, request.total_bytes - request.bytes_requested));
+      smem::MemReq req{};
+      req.addr  = request.active.vaddr + request.bytes_requested;
+      req.size  = u16(beat_bytes);
+      req.write = false;
+      req.id    = u16(slot * kBeatSlots + request.bytes_requested / kMemBeatBytes);
+      mem_req.push(req);
+      ++state.outstanding;
+      request.bytes_requested += beat_bytes;
+      state_changed = true;
+      trace("dma_reader: read addr=0x%llx bytes=%u xact_id=%u cmd_id=%u outstanding=%u\n",
+            static_cast<unsigned long long>(req.addr), static_cast<unsigned>(req.size),
+            static_cast<unsigned>(req.id), unsigned(request.active.cmd_id), unsigned(state.outstanding));
+      break;
+    }
   }
 
   if (pending_changed) {
