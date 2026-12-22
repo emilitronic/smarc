@@ -84,20 +84,25 @@ bool testCapacity() {
       0,
       smesh::packLocal(smesh::makeSpAddr(0), shape));
 
+  const auto execute = command(smesh::SmeshFunct::ComputeFlip,
+      smesh::packLocal(smesh::makeSpAddr(0), shape),
+      smesh::packLocal(smesh::makeSpAddr(8), shape));
+  const auto store = command(smesh::SmeshFunct::Mvout, 0,
+      smesh::packLocal(smesh::makeAccAddr(0), shape));
   smesh::SmeshRS rs("CapacityRS");
-  for (std::size_t i = 0; i < smesh::kDefaultConfig.rs_load_entries; ++i) {
-    if (!rs.allocate(load)) {
-      return false;
+  const auto fill = [&](const smesh::SmeshCmd& cmd, std::size_t capacity) {
+    for (std::size_t i = 0; i < capacity; ++i) {
+      if (!rs.allocate(cmd)) return false;
     }
-  }
-  if (rs.canAccept(load) || rs.allocate(load)) {
-    return false;
-  }
+    return !rs.canAccept(cmd) && !rs.allocate(cmd);
+  };
+  if (!fill(load, smesh::kRsLoadEntries) ||
+      !fill(execute, smesh::kRsExecuteEntries) ||
+      !fill(store, smesh::kRsStoreEntries)) return false;
 
-  const auto completed_rs_tag = rs.loadEntry(0).rs_tag;
-  return rs.complete(completed_rs_tag) &&
-         rs.canAccept(load) &&
-         rs.allocate(load);
+  return rs.complete(rs.loadEntry(0).rs_tag) && rs.canAccept(load) && rs.allocate(load) &&
+         rs.complete(rs.executeEntry(0).rs_tag) && rs.canAccept(execute) && rs.allocate(execute) &&
+         rs.complete(rs.storeEntry(0).rs_tag) && rs.canAccept(store) && rs.allocate(store);
 }
 
 bool testDependencies() {

@@ -55,9 +55,9 @@ struct SmeshConfig {
   bool has_dw_convs = true; // LoopConv depthwise-convolution option
   std::size_t store_cmd_tracker_entries = 2; // concurrent StoreController commands
 
-  std::size_t rs_load_entries    = 2; // typ: 8
-  std::size_t rs_execute_entries = 8; // typ: 4 -- experiment: testing mul_pre-through-RS timing
-  std::size_t rs_store_entries   = 2; // typ: 16
+  std::size_t rs_load_entries    = 8;  // Original default
+  std::size_t rs_execute_entries = 16; // Original default
+  std::size_t rs_store_entries   = 4;  // Original default
   std::size_t ex_queue_length    = 8; // ExCtrl cmd q len
   std::size_t max_simultaneous_matmuls = 5; // set counter size in Mesher logic
 

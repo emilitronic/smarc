@@ -7,7 +7,8 @@ Test on updated LoopMatmul (streaming iteration 2: now trakcs load, store, and e
 applies capacity backpressure, and releases completed loop slots for reuse).
 
 This test runs three loops: two consecutive loops occupy both slots, and the third
-reuses slot 0.  It also checks delayed completions and load-capacity backpressure.
+reuses slot 0. Delayed completions exercise utilization accounting; the
+dedicated utilization test checks saturation at the configured RS capacities.
 */
 
 #include <cascade/Cascade.hpp>
@@ -22,7 +23,7 @@ reuses slot 0.  It also checks delayed completions and load-capacity backpressur
 
 namespace {
 
-// Delayed RS completions fill the small load capacity before issuing can resume.
+// Delayed RS completions exercise outstanding-command accounting.
 using CompletionPipe = std::array<u8, 12>;
 
 // 
@@ -86,8 +87,6 @@ class Driver : public Component {
   std::array<unsigned, 3> completion_order_{};
   unsigned commands_ = 0;
   unsigned completions_ = 0;
-  std::array<unsigned, 3> first_load_cycles_{};
-  unsigned first_loads_ = 0;
   bool passed_ = true;
 };
 
@@ -124,7 +123,7 @@ Driver::Driver(std::string /*name*/, IMPL_CTOR) {
       .writes(ld_completed, st_completed, ex_completed);
   UPDATE(advanceCompletion).reads(out_val, out_rdy, out_bits, completion_pipe_Q_)
       .writes(completion_pipe_D_);
-  UPDATE(observe).reads(cycle_Q_, out_val, out_rdy, out_bits, completed0, completed1);
+  UPDATE(observe).reads(out_val, out_rdy, out_bits, completed0, completed1);
 }
 
 void Driver::drive() {
@@ -178,13 +177,6 @@ void Driver::observe() {
   }
   if (out_val == 0 || out_rdy == 0) return;
   const auto actual = *out_bits;
-  const auto funct = static_cast<smesh::SmeshFunct>(
-      static_cast<std::uint32_t>(actual.cmd.funct));
-  if (first_loads_ < first_load_cycles_.size() &&
-      (funct == smesh::SmeshFunct::Mvin ||
-       funct == smesh::SmeshFunct::Mvin2 ||
-       funct == smesh::SmeshFunct::Mvin3))
-    first_load_cycles_[first_loads_++] = static_cast<unsigned>(*cycle_Q_);
   bool matched = false;
   for (unsigned n = 0; n < expected_.size(); ++n) {
     if (seen_[n]) continue;
@@ -220,14 +212,11 @@ void Driver::reset() {
   completion_order_.fill(0);
   commands_ = 0;
   completions_ = 0;
-  first_load_cycles_.fill(0);
-  first_loads_ = 0;
   passed_ = true;
 }
 
 bool Driver::passed() const {
   if (!passed_ || commands_ != expected_.size() || completions_ != 3 ||
-      first_loads_ != 3 || first_load_cycles_[2] - first_load_cycles_[1] < 4 ||
       completion_order_ != std::array<unsigned, 3>{{0, 1, 0}}) return false;
   for (const auto seen : seen_) if (!seen) return false;
   return true;

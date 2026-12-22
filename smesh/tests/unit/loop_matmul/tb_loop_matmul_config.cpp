@@ -92,7 +92,9 @@ LoopDriver::LoopDriver(std::string /*name*/, IMPL_CTOR) {
 }
 
 void LoopDriver::updateReady() {
-  out_rdy = bit(Sim::state != Sim::SimResetting && cycle_ >= 4);
+  // Accept the initial pass-through command, then hold generated commands
+  // so both loop slots remain occupied regardless of RS capacity.
+  out_rdy = bit(Sim::state != Sim::SimResetting && cycle_ >= 4 && forwarded_ == 0);
   ld_completed = 0;
   st_completed = 0;
   ex_completed = 0;

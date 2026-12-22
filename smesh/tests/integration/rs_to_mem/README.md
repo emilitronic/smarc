@@ -362,6 +362,21 @@ phase of the same tests:
 | `loop_ws_dma_k2_latency40` | 204 | 204 |
 | `loop_conv_temporal3_latency40` | 259 | 260 |
 
+Raising the reservation-station capacities from 2 load, 8 execute and 2 store
+entries to Original's defaults of 8, 16 and 4 lets more `mvin` commands
+overlap memory latency:
+
+| Test | 8-byte beats | 4-byte beats |
+| --- | ---: | ---: |
+| `loop_ws_dma_latency40` | 152 | 152 |
+| `loop_ws_dma_k2_latency40` | 161 | 186 |
+| `loop_conv_temporal3_latency40` | 197 | 199 |
+
+`loop_ws_dma_k2_latency40` is the only case where the two beat widths now
+differ noticeably. This has not been traced. A likely cause is that loads now
+overlap enough to reach the limit of 16 outstanding memory beats, which 4-byte
+beats fill twice as fast.
+
 Run all six cases and display their timing summaries with:
 
 ```bash
@@ -384,6 +399,10 @@ respectively produces the following `execution_cycles` measurements:
 | `probe_spad_stream` | 167 | 137 |
 | `probe_acc_narrow_stream` | 290 | 114 |
 | `probe_acc_full_stream` | 292 | 168 |
+
+These were measured with the earlier reservation-station capacities of 2 load,
+8 execute and 2 store entries. With Original's defaults of 8, 16 and 4, the
+same three tests measure 137, 109 and 166 cycles at 8-byte beats.
 
 With the deeper queues, the 4-byte-beat build measures 137, 141 and 326 cycles
 for the same three tests. `probe_acc_full_stream` stays at 326 cycles in that
