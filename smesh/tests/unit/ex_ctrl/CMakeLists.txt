@@ -8,6 +8,7 @@ set(EX_CTRL_UNIT_TESTS
   tb_ex_ctrl_mesh_cntl_pack
   tb_ex_ctrl_mesh_cntl_queue
   tb_ex_ctrl_mesh_in_sel_pad
+  tb_ex_ctrl_mesh_operand_handshake
   tb_ex_ctrl_mesh_tag_select
   tb_ex_ctrl_operand_pack
   tb_ex_ctrl_read_priority
@@ -47,6 +48,7 @@ add_test(NAME smesh_unit_ex_ctrl_mesh_cntl_deq_ctrl COMMAND tb_ex_ctrl_mesh_cntl
 add_test(NAME smesh_unit_ex_ctrl_mesh_cntl_pack COMMAND tb_ex_ctrl_mesh_cntl_pack)
 add_test(NAME smesh_unit_ex_ctrl_mesh_cntl_queue COMMAND tb_ex_ctrl_mesh_cntl_queue)
 add_test(NAME smesh_unit_ex_ctrl_mesh_in_sel_pad COMMAND tb_ex_ctrl_mesh_in_sel_pad)
+add_test(NAME smesh_unit_ex_ctrl_mesh_operand_handshake COMMAND tb_ex_ctrl_mesh_operand_handshake)
 add_test(NAME smesh_unit_ex_ctrl_mesh_tag_select COMMAND tb_ex_ctrl_mesh_tag_select)
 add_test(NAME smesh_unit_ex_ctrl_operand_pack COMMAND tb_ex_ctrl_operand_pack)
 add_test(NAME smesh_unit_ex_ctrl_read_priority COMMAND tb_ex_ctrl_read_priority)
@@ -67,6 +69,7 @@ set_tests_properties(
   smesh_unit_ex_ctrl_mesh_cntl_pack
   smesh_unit_ex_ctrl_mesh_cntl_queue
   smesh_unit_ex_ctrl_mesh_in_sel_pad
+  smesh_unit_ex_ctrl_mesh_operand_handshake
   smesh_unit_ex_ctrl_mesh_tag_select
   smesh_unit_ex_ctrl_operand_pack
   smesh_unit_ex_ctrl_read_priority
