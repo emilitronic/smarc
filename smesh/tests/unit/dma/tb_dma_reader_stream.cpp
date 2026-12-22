@@ -17,8 +17,9 @@
 namespace {
 
 constexpr std::uint64_t kBase = 0x80001000;
-constexpr unsigned kCols = 3 * smesh::kDim + 2;
-constexpr unsigned kRows = 4;
+constexpr unsigned kCols = 5 * smesh::kDim + 2;
+constexpr unsigned kRows = 6;
+constexpr unsigned kBeats = (kCols + smesh::kMemBeatBytes - 1) / smesh::kMemBeatBytes;
 
 class Driver : public Component {
   DECLARE_COMPONENT(Driver);
@@ -71,7 +72,7 @@ void Driver::updateRequest() {
 }
 
 void Driver::updateReady() {
-  resp_rdy = bit(cycle >= 20);
+  resp_rdy = bit(cycle >= 35);
 }
 
 void Driver::updateCheck() {
@@ -79,7 +80,7 @@ void Driver::updateCheck() {
   cycle_D_ = u16(static_cast<std::uint16_t>(*cycle) + 1);
   if (resp_val == 0) return;
 
-  if (received_ == 0 && mem_delivered < 2) saw_early_row_ = true;
+  if (received_ == 0 && mem_delivered < kBeats) saw_early_row_ = true;
   if (resp_rdy == 0) saw_stall_ = true;
   const auto& row = *resp_bits;
   const unsigned cols = std::min<unsigned>(smesh::kDim, kCols - received_ * smesh::kDim);
@@ -131,19 +132,22 @@ class Memory : public Component {
   bool passed() const;
 
  private:
-  struct Pending {
+  struct PendingBeat {
     bit valid = 0;
     smem::MemReq req{};
     u16 due = 0;
   };
+  using Pending = std::array<PendingBeat, kBeats>;
 
   Output(Pending, pending_Q_);
   Register(Pending, pending_D_);
-  Output(bit, response_sent_);
+  Output(u16, response_slot_);
   Output(u16, requested_Q_);
   Register(u16, requested_D_);
   Register(u16, delivered_D_);
   bool requests_ok_ = true;
+  bool saw_overlap_ = false;
+  bool saw_reorder_ = false;
 };
 
 Memory::Memory(std::string /*name*/, IMPL_CTOR) {
@@ -151,16 +155,19 @@ Memory::Memory(std::string /*name*/, IMPL_CTOR) {
   requested_Q_ <= requested_D_;
   delivered <= delivered_D_;
   UPDATE(updateResponse).reads(pending_Q_, cycle, resp_out, delivered)
-      .writes(resp_out, response_sent_, delivered_D_);
-  UPDATE(updateAccept).reads(pending_Q_, response_sent_, req_in, cycle, requested_Q_)
+      .writes(resp_out, response_slot_, delivered_D_);
+  UPDATE(updateAccept).reads(pending_Q_, response_slot_, req_in, cycle, requested_Q_)
       .writes(pending_D_, requested_D_);
 }
 
 void Memory::updateResponse() {
-  response_sent_ = 0;
+  response_slot_ = kBeats;
   const auto pending = *pending_Q_;
-  if (pending.valid == 0 || cycle < pending.due || resp_out.full()) return;
-  const auto& req = pending.req;
+  if (resp_out.full()) return;
+  unsigned slot = 0;
+  while (slot < kBeats && (pending[slot].valid == 0 || cycle < pending[slot].due)) ++slot;
+  if (slot == kBeats) return;
+  const auto& req = pending[slot].req;
   smem::MemResp resp{};
   resp.id = req.id;
   for (unsigned byte = 0; byte < static_cast<std::uint16_t>(req.size); ++byte) {
@@ -168,29 +175,38 @@ void Memory::updateResponse() {
     resp.rdata |= std::uint64_t{0x20 + offset} << (8 * byte);
   }
   resp_out.push(resp);
-  response_sent_ = 1;
+  response_slot_ = slot;
+  for (unsigned earlier = 0; earlier < slot; ++earlier) {
+    if (pending[earlier].valid == 1) saw_reorder_ = true;
+  }
   delivered_D_ = u16(static_cast<std::uint16_t>(*delivered) + 1);
 }
 
 void Memory::updateAccept() {
-  const auto pending = *pending_Q_;
-  if (pending.valid == 1 && response_sent_ == 0) return;
+  auto pending = *pending_Q_;
+  const auto returned = unsigned(*response_slot_);
+  if (returned < kBeats) pending[returned].valid = 0;
   if (req_in.empty()) {
-    if (pending.valid == 1) pending_D_ = Pending{};
+    if (returned < kBeats) pending_D_ = pending;
     return;
   }
   const auto req = req_in.pop();
   const unsigned index = static_cast<std::uint16_t>(*requested_Q_);
+  assert_always(index < kBeats, "Unexpected extra DMA memory request");
   const auto offset = index * smesh::kMemBeatBytes;
-  requests_ok_ &= req.write == 0 && req.id == 7 &&
+  requests_ok_ &= req.write == 0 && req.id == index &&
                   static_cast<std::uint64_t>(req.addr) == kBase + offset &&
                   static_cast<std::uint16_t>(req.size) ==
                       std::min<unsigned>(smesh::kMemBeatBytes, kCols - offset);
-  Pending next{};
-  next.valid = 1;
-  next.req = req;
-  next.due = u16(static_cast<std::uint16_t>(*cycle) + (index == 0 ? 2 : 10));
-  pending_D_ = next;
+  for (const auto& beat : pending) {
+    if (beat.valid == 1) saw_overlap_ = true;
+  }
+  pending[index].valid = 1;
+  pending[index].req = req;
+  // Return beat 1 before beat 0, but leave the final beat outstanding.
+  pending[index].due = u16(static_cast<std::uint16_t>(*cycle) +
+      (index == 0 ? 10 : index == kBeats - 1 ? 25 : 2));
+  pending_D_ = pending;
   requested_D_ = u16(index + 1);
 }
 
@@ -198,13 +214,15 @@ void Memory::reset() {
   pending_D_.reset(Pending{});
   requested_D_.reset(0);
   delivered_D_.reset(0);
-  response_sent_.reset(0);
+  response_slot_.reset(kBeats);
   requests_ok_ = true;
+  saw_overlap_ = false;
+  saw_reorder_ = false;
 }
 
 bool Memory::passed() const {
-  const auto expected = (kCols + smesh::kMemBeatBytes - 1) / smesh::kMemBeatBytes;
-  return requests_ok_ && requested_Q_ == expected && delivered == expected;
+  return requests_ok_ && saw_overlap_ && saw_reorder_ &&
+      requested_Q_ == kBeats && delivered == kBeats;
 }
 
 } // namespace
