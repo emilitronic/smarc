@@ -1204,14 +1204,16 @@ RsMemTestCase makeLoopWsDmaK2Case() {
   return test;
 }
 
-// Consecutive K=2 loops either share a SPAD region, use separate regions,
-// or split one computation into a compute-only loop and a store-only loop.
+// Consecutive K=2 loops either share SPAD, use separate regions, or split
+// computation and storage. The shared case uses I=J=2 in the first loop
+// to keep its execute generator active when the second loop can start loads.
 RsMemTestCase makeLoopWsOverlapCase(bool shared, bool store_only = false) {
   RsMemTestCase test{};
   test.name = store_only ? "loop_ws_store_only" :
       shared ? "loop_ws_shared_spad" : "loop_ws_separate_spad";
+  const bool larger_first = shared && !store_only;
   test.description = store_only ? "Compute-only LOOP_WS followed by store-only LOOP_WS" :
-      shared ? "Consecutive matmuls overwrite the same SPAD operand rows" :
+      shared ? "I=J=K=2 matmul followed by I=J=1 K=2 matmul sharing SPAD rows" :
                "Consecutive matmuls use separate SPAD operand regions";
   test.max_cycles = 1200;
   test.drain_cycles = 16;
@@ -1226,19 +1228,27 @@ RsMemTestCase makeLoopWsOverlapCase(bool shared, bool store_only = false) {
   constexpr std::uint64_t job_stride = 0x4000;
   test.program = dmaLoopProgram(1, k_tiles, a_base, b_base, d_base, c_base);
   test.program.resize(5); // Configure the controllers once for both jobs.
+  const auto stride = larger_first ? 2 * kDim : kDim;
+  test.program[1].rs2 = stride;
+  test.program[4].rs2 = (std::uint64_t{kAccScaleIdentityBits} << 32) | stride;
 
   const auto append_loop = [&](unsigned job, bool only_store) {
     const auto offset = job * job_stride;
-    const auto flags = (1ull << 2) | 1ull; // narrow D, accumulate into loaded D
-    const auto placement = shared || store_only ? (1ull << 18) | (1ull << 16) : 0ull;
+    const unsigned i_tiles = larger_first && job == 0 ? 2 : 1;
+    const unsigned j_tiles = i_tiles;
+    const auto flags = larger_first ? 0ull : (1ull << 2) | 1ull;
+    // The larger job uses all 32 SPAD rows: A at 0-15, B at 16-31.
+    const auto placement = larger_first ? (1ull << 18) | (2ull << 16) :
+        store_only ? (1ull << 18) | (1ull << 16) : 0ull;
     test.program.push_back(loopCommand(SmeshFunct::LoopWsBounds, 0,
-        (std::uint64_t{k_tiles} << 32) | (1ull << 16) | 1ull));
+        (std::uint64_t{k_tiles} << 32) | (std::uint64_t{j_tiles} << 16) | i_tiles));
     test.program.push_back(loopCommand(SmeshFunct::LoopWsAddrsAb,
         only_store ? 0 : a_base + offset, only_store ? 0 : b_base + offset));
     test.program.push_back(loopCommand(SmeshFunct::LoopWsAddrsDc,
-        only_store ? 0 : d_base + offset, store_only && !only_store ? 0 : c_base + offset));
-    test.program.push_back(loopCommand(SmeshFunct::LoopWsStridesAb, inner, kDim));
-    test.program.push_back(loopCommand(SmeshFunct::LoopWsStridesDc, kDim, kDim));
+        only_store || larger_first ? 0 : d_base + offset,
+        store_only && !only_store ? 0 : c_base + offset));
+    test.program.push_back(loopCommand(SmeshFunct::LoopWsStridesAb, inner, stride));
+    test.program.push_back(loopCommand(SmeshFunct::LoopWsStridesDc, stride, stride));
     test.program.push_back(loopCommand(SmeshFunct::LoopWs, flags | placement,
         only_store ? 0x78ull : store_only ? 1ull << 7 : 0));
   };
@@ -1247,10 +1257,13 @@ RsMemTestCase makeLoopWsOverlapCase(bool shared, bool store_only = false) {
 
   for (unsigned job = 0; job < (store_only ? 1u : 2u); ++job) {
     const auto offset = job * job_stride;
-    std::array<std::array<Elem, inner>, kDim> a{};
-    std::array<MeshInputRow, inner> b{};
+    const unsigned i_tiles = larger_first && job == 0 ? 2 : 1;
+    const auto rows = i_tiles * kDim;
+    const auto cols = i_tiles * kDim;
+    std::vector<std::array<Elem, inner>> a(rows);
+    std::vector<std::vector<Elem>> b(inner, std::vector<Elem>(cols));
     std::vector<MeshAccumRow> c;
-    for (std::size_t r = 0; r < kDim; ++r) {
+    for (std::size_t r = 0; r < rows; ++r) {
       for (std::size_t k = 0; k < inner; ++k) {
         a[r][k] = static_cast<Elem>(static_cast<int>((3 * r + k + 2 * job) % 7) - 3);
       }
@@ -1258,31 +1271,36 @@ RsMemTestCase makeLoopWsOverlapCase(bool shared, bool store_only = false) {
           std::vector<std::uint8_t>(a[r].begin(), a[r].end())});
     }
     for (std::size_t k = 0; k < inner; ++k) {
-      for (std::size_t col = 0; col < kDim; ++col) {
+      for (std::size_t col = 0; col < cols; ++col) {
         b[k][col] = static_cast<Elem>(static_cast<int>((k + 2 * col + 3 * job) % 5) - 2);
       }
-      test.dram_initial.push_back({b_base + offset + k * kDim, rowBytes(b[k])});
+      test.dram_initial.push_back({b_base + offset + k * stride,
+          std::vector<std::uint8_t>(b[k].begin(), b[k].end())});
     }
-    for (std::size_t r = 0; r < kDim; ++r) {
-      MeshInputRow d{}, narrow{};
+    for (std::size_t r = 0; r < rows; ++r) {
+      MeshInputRow d{};
       MeshAccumRow result{};
-      for (std::size_t col = 0; col < kDim; ++col) {
-        d[col] = static_cast<Elem>(1 + job + r + col);
-        Acc sum = d[col];
+      std::vector<std::uint8_t> narrow(cols);
+      for (std::size_t col = 0; col < cols; ++col) {
+        const auto bias = larger_first ? 0 : 1 + job + r + col;
+        Acc sum = bias;
+        if (col < kDim) d[col] = static_cast<Elem>(bias);
         for (std::size_t k = 0; k < inner; ++k) sum += a[r][k] * b[k][col];
-        result[col] = sum;
-        narrow[col] = static_cast<Elem>(sum);
+        if (col < kDim) result[col] = sum;
+        narrow[col] = static_cast<std::uint8_t>(sum);
       }
-      c.push_back(result);
-      test.dram_initial.push_back({d_base + offset + r * kDim, rowBytes(d)});
-      test.dram_initial.push_back({c_base + offset + r * kDim,
-          std::vector<std::uint8_t>(kDim, 0x5a)});
-      test.expected_dram.push_back({c_base + offset + r * kDim, rowBytes(narrow)});
+      if (!larger_first) test.dram_initial.push_back({d_base + offset + r * kDim, rowBytes(d)});
+      test.dram_initial.push_back({c_base + offset + r * stride,
+          std::vector<std::uint8_t>(cols, 0x5a)});
+      test.expected_dram.push_back({c_base + offset + r * stride, narrow});
+      // The large first result spans both Accum regions; the second job
+      // reuses part of it. Check the entire first result in DRAM instead.
+      if (cols == kDim) c.push_back(result);
     }
-    test.expected_results.push_back({makeAccAddr(job * (kAccRows / 2)), c});
+    if (!c.empty()) test.expected_results.push_back({makeAccAddr(job * (kAccRows / 2)), c});
   }
   test.expected_completion_tags.push_back(3);
-  for (unsigned tag = 5; tag <= (store_only ? 13u : 22u); ++tag) {
+  for (unsigned tag = 5; tag <= (store_only ? 13u : shared ? 34u : 22u); ++tag) {
     test.expected_completion_tags.push_back(tag);
   }
   return test;
