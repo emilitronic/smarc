@@ -28,6 +28,7 @@ void clearLoopProgress(LoopMatmulSlot& slot) {
   slot.ldb_started = 0;
   slot.ldd_started = 0;
   slot.ex_started = 0;
+  slot.ex_skipped = 0;
   slot.st_started = 0;
   slot.lda_completed = 0;
   slot.ldb_completed = 0;
@@ -126,6 +127,7 @@ void LoopMatmulState::updateNextState() {
           slot.ldb_started = bit((rs2 >> 4) & 1u);
           slot.ldd_started = bit((rs2 >> 5) & 1u);
           slot.ex_started = bit((rs2 >> 6) & 1u);
+          slot.ex_skipped = slot.ex_started;
           slot.st_started = bit((rs2 >> 7) & 1u);
           slot.lda_completed = slot.lda_started;
           slot.ldb_completed = slot.ldb_started;

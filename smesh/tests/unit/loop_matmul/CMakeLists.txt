@@ -32,6 +32,24 @@ foreach(placement shared separate cross_a cross_b reuse)
   set_tests_properties(smesh_unit_loop_matmul_ld_blocked_${placement} PROPERTIES
     LABELS "unit;loop_matmul" TIMEOUT 10)
 endforeach()
+add_executable(tb_loop_matmul_st_blocked tb_loop_matmul_st_blocked.cpp)
+target_link_libraries(tb_loop_matmul_st_blocked PRIVATE smesh_model cascade -lz -ltermcap -lpthread)
+set_target_properties(tb_loop_matmul_st_blocked PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/smesh"
+)
+foreach(destination dram spad)
+  if(destination STREQUAL "spad")
+    set(to_spad true)
+  else()
+    set(to_spad false)
+  endif()
+  foreach(skip_ex true false)
+    add_test(NAME smesh_unit_loop_matmul_st_blocked_${destination}_${skip_ex}
+             COMMAND tb_loop_matmul_st_blocked -to_spad=${to_spad} -skip_ex=${skip_ex})
+    set_tests_properties(smesh_unit_loop_matmul_st_blocked_${destination}_${skip_ex} PROPERTIES
+      LABELS "unit;loop_matmul" TIMEOUT 10)
+  endforeach()
+endforeach()
 
 target_link_libraries(tb_loop_matmul_config
   PRIVATE

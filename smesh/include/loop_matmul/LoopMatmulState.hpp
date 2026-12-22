@@ -59,6 +59,7 @@ struct LoopMatmulSlot {
   bit ldb_started   = false;
   bit ldd_started   = false;
   bit ex_started    = false;
+  bit ex_skipped    = false; // LOOP_WS requests no execute commands for this loop.
   bit st_started    = false;
   bit lda_completed = false;
   bit ldb_completed = false;

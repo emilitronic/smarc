@@ -376,6 +376,11 @@ void LoopMatmul::updateGeneratorInputs() {
   ex_req_val_ = bit(ex.configured == 1 && ex.ex_started == 0 &&
                     ex.lda_started == 1 && ex.ldb_started == 1 && ex.ldd_started == 1);
 
+  // A newer store-only loop must wait until the older loop has generated all
+  // its execute commands, so the RS sees those commands before the stores.
+  const bool st_blocked = state.is_resadd == 0 && st.ex_skipped == 1 &&
+      st_id != head && older.configured == 1 && older.ex_completed == 0;
+
   LoopMatmulStCReq st_req{};
   st_req.max_k = state.is_resadd == 1 ? 1 : st.max_k;
   st_req.max_j = st.max_j;
@@ -391,7 +396,7 @@ void LoopMatmul::updateGeneratorInputs() {
   st_req.loop_id = st_id;
   st_req.is_resadd = state.is_resadd;
   st_c_req_bits_ = st_req;
-  st_c_req_val_ = bit(st.configured == 1 && st.st_started == 0 &&
+  st_c_req_val_ = bit(st.configured == 1 && st.st_started == 0 && !st_blocked &&
                      ((st.ex_started == 1 && st.spad_only == 0) || state.is_resadd == 1));
 
   LoopMatmulStCSpadReq spad_req{};
@@ -407,7 +412,7 @@ void LoopMatmul::updateGeneratorInputs() {
   spad_req.loop_id = st_id;
   spad_req.is_resadd = state.is_resadd;
   st_c_spad_req_bits_ = spad_req;
-  st_c_spad_req_val_ = bit(st.configured == 1 && st.st_started == 0 &&
+  st_c_spad_req_val_ = bit(st.configured == 1 && st.st_started == 0 && !st_blocked &&
                           st.ex_started == 1 && st.spad_only == 1);
 
 }
