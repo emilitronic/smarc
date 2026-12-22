@@ -435,6 +435,7 @@ void ExCtrl::updateReadPorts() {
     SpadBankReadReq req{};
     req.addr                 = rd_req_->spad_read_req_addr[bank];
     req.from_dma             = rd_req_->spad_read_req_from_dma[bank];
+    req.tag                  = SpadReadTag{};
     spad_read_req_val[bank]  = rd_req_->spad_read_req_val[bank];
     spad_read_req_bits[bank] = req;
   }

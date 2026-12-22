@@ -127,6 +127,7 @@ void Spad::updateRead() {
       resp.len = req.len;
       resp.cmd_id = req.cmd_id;
       resp.from_dma = req.from_dma;
+      resp.tag = req.tag;
       resp.data = source;
       for (std::size_t lane = 0; lane < kDim; ++lane) {
         resp.mask |= u32(std::uint32_t{1} << lane);

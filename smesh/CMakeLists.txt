@@ -90,6 +90,7 @@ add_library(smesh_model
   src/Smesh.cpp
   src/memory/Spad.cpp
   src/memory/SpadReadPipes.cpp
+  src/memory/SpadReadRoute.cpp
   src/memory/SpadWriter.cpp
   src/controllers/st/StCtrl.cpp
   src/controllers/st/StCtrlCmdDec.cpp

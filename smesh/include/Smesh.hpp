@@ -36,6 +36,7 @@ smesh/tests/integration/rs_to_mem/ and smesh/tests/integration/top/.
 #include "SmeshRS.hpp"
 #include "Spad.hpp"
 #include "SpadReadPipes.hpp"
+#include "SpadReadRoute.hpp"
 #include "SpadWriter.hpp"
 #include "StCtrl.hpp"
 #include "StIssueCtrl.hpp"
@@ -174,6 +175,7 @@ class Smesh : public Component {
   Spad*                    spad_ = nullptr;
   std::array<SpadDmaReadPipe*, kSpBanks> spad_dma_read_pipe_{};
   std::array<SpadExReadPipe*, kSpBanks> spad_ex_read_pipe_{};
+  std::array<SpadReadRoute*, kSpBanks> spad_read_route_{};
   Accum*                   accum_ = nullptr;
   DmaReadCompletionMux*    completion_mux_ = nullptr;
 };

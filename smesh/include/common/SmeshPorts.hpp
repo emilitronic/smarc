@@ -131,6 +131,11 @@ struct DmaWriteReq {
 struct DmaWriteResp {
   u16 cmd_id = 0;
 };
+// Opaque routing metadata carried unchanged with a scratchpad read.
+struct SpadReadTag {
+  u16 bits = 0;
+};
+
 // Bank-local scratchpad read request used at a physical bank interface. The
 // containing array port identifies the bank, so addr is only the row in it.
 struct SpadBankReadReq {
@@ -138,6 +143,7 @@ struct SpadBankReadReq {
   u16 len = 0; // number of row elements being read from spad (not bytes)
   u16 cmd_id = 0;
   bit from_dma = false;
+  SpadReadTag tag{};
 };
 // ifc from scratchpad memory to read pipes
 struct SpadReadResp {
@@ -147,6 +153,7 @@ struct SpadReadResp {
   u16 len = 0; // number of row elements being read from spad (not bytes)
   u16 cmd_id = 0;
   bit from_dma = true;
+  SpadReadTag tag{};
 };
 // Bank-local accumulator read request used at a physical bank interface.
 struct AccumBankReadReq {

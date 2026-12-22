@@ -64,6 +64,7 @@ Smesh::Smesh(std::string /*name*/, int mvin_scale_latency, bool transpose_preloa
   for (std::size_t bank = 0; bank < kSpBanks; ++bank) {
     spad_dma_read_pipe_[bank] = new SpadDmaReadPipe("SpadDmaReadPipe");
     spad_ex_read_pipe_[bank]  = new SpadExReadPipe("SpadExReadPipe");
+    spad_read_route_[bank]    = new SpadReadRoute("SpadReadRoute");
   }
   accum_                = new Accum("Accum");
   completion_mux_       = new DmaReadCompletionMux("DmaReadCompletionMux");
@@ -122,6 +123,7 @@ Smesh::Smesh(std::string /*name*/, int mvin_scale_latency, bool transpose_preloa
   for (std::size_t bank = 0; bank < kSpBanks; ++bank) {
     spad_dma_read_pipe_[bank]->clk << clk;
     spad_ex_read_pipe_[bank]->clk  << clk;
+    spad_read_route_[bank]->clk    << clk;
   }
   accum_->clk                << clk;
   completion_mux_->clk       << clk;
@@ -315,9 +317,12 @@ Smesh::Smesh(std::string /*name*/, int mvin_scale_latency, bool transpose_preloa
     spad_dma_read_pipe_[bank]->resp_bits << spad_->read_resp_bits_bnk[bank];
     spad_ex_read_pipe_[bank]->resp_val   << spad_->read_resp_val_bnk[bank];
     spad_ex_read_pipe_[bank]->resp_bits  << spad_->read_resp_bits_bnk[bank];
-    ex_ctrl_->spad_read_resp_val[bank]   << spad_ex_read_pipe_[bank]->out_val;
-    ex_ctrl_->spad_read_resp_bits[bank]  << spad_ex_read_pipe_[bank]->out_bits;
-    spad_ex_read_pipe_[bank]->out_rdy    << ex_ctrl_->spad_read_resp_rdy[bank];
+    spad_read_route_[bank]->in_val       << spad_ex_read_pipe_[bank]->out_val;
+    spad_read_route_[bank]->in_bits      << spad_ex_read_pipe_[bank]->out_bits;
+    spad_ex_read_pipe_[bank]->out_rdy    << spad_read_route_[bank]->in_rdy;
+    ex_ctrl_->spad_read_resp_val[bank]   << spad_read_route_[bank]->out_val;
+    ex_ctrl_->spad_read_resp_bits[bank]  << spad_read_route_[bank]->out_bits;
+    spad_read_route_[bank]->out_rdy      << ex_ctrl_->spad_read_resp_rdy[bank];
     arb_resp_spad_[bank]->read_resp_val  << spad_->read_resp_val_bnk[bank];
     arb_resp_spad_[bank]->read_resp_bits << spad_->read_resp_bits_bnk[bank];
     arb_resp_spad_[bank]->dma_resp_rdy   << spad_dma_read_pipe_[bank]->resp_rdy;
@@ -382,6 +387,9 @@ Smesh::Smesh(std::string /*name*/, int mvin_scale_latency, bool transpose_preloa
 Smesh::~Smesh() {
   delete completion_mux_;
   delete accum_;
+  for (auto* route : spad_read_route_) {
+    delete route;
+  }
   for (auto* pipe : spad_dma_read_pipe_) {
     delete pipe;
   }

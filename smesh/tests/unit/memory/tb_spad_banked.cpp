@@ -34,6 +34,7 @@ SpadBankReadReq readFor(std::uint32_t row, std::uint16_t cmd_id) {
   read.addr = row;
   read.len = kDim;
   read.cmd_id = cmd_id;
+  read.tag.bits = 0x8100u | cmd_id;
   return read;
 }
 
@@ -164,6 +165,7 @@ void SpadBankedDriver::updateCheck() {
     case 2:
       passed_ &= read_resp_val[1] == 1;
       passed_ &= rowMatches(*read_resp_bits[1], 10);
+      passed_ &= read_resp_bits[1]->tag.bits == 0x810bu;
       passed_ &= read_req_rdy[1] == 0;
       passed_ &= read_req_rdy[0] == 1 && read_req_rdy[2] == 1;
       advance = read_req_rdy[0] == 1 && read_req_rdy[2] == 1;
@@ -171,12 +173,16 @@ void SpadBankedDriver::updateCheck() {
     case 3:
       passed_ &= read_resp_val[0] == 1 && rowMatches(*read_resp_bits[0], 0);
       passed_ &= read_resp_val[2] == 1 && rowMatches(*read_resp_bits[2], 20);
+      passed_ &= read_resp_bits[0]->tag.bits == 0x8114u &&
+                 read_resp_bits[1]->tag.bits == 0x810bu &&
+                 read_resp_bits[2]->tag.bits == 0x8116u;
       passed_ &= read_req_rdy[0] == 1;
       advance = read_req_rdy[0] == 1;
       break;
     case 4:
       passed_ &= read_resp_val[0] == 1;
       passed_ &= read_resp_bits[0]->cmd_id == 30;
+      passed_ &= read_resp_bits[0]->tag.bits == 0x811eu;
       passed_ &= write_rdy[3] == 1 && read_req_rdy[3] == 0;
       advance = write_rdy[3] == 1;
       break;
@@ -187,6 +193,7 @@ void SpadBankedDriver::updateCheck() {
     case 6:
       passed_ &= read_resp_val[3] == 1;
       passed_ &= rowMatches(*read_resp_bits[3], 40);
+      passed_ &= read_resp_bits[3]->tag.bits == 0x8132u;
       if (read_resp_val[3] == 1) {
         done_ = true;
         advance = true;
