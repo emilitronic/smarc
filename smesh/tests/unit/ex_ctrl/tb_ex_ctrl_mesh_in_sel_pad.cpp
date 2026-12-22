@@ -197,6 +197,7 @@ int main(int argc, char* argv[]) {
 
   sel_pad.cntl_val << driver.cntl_val;
   sel_pad.cntl_bits << driver.cntl_bits;
+  sel_pad.mesh_cntl_deq_fire.wireToConst(bit(0));
   sel_pad.im2col_data << driver.im2col_data;
   sel_pad.im2col_val << driver.im2col_val;
   sel_pad.mesh_a_rdy << driver.mesh_a_rdy;

@@ -50,9 +50,16 @@ class ExCtrlMeshInSelPad : public Component {
   Output(bit, mesh_a_fire);
   Output(bit, mesh_b_fire);
   Output(bit, mesh_d_fire);
+  Output(u3, accepted_Q_); // A/B/D already accepted for the current control packet.
 
   void updateReadRespReady();
   void update();
+  void updateAccepted();
+  void reset();
+
+ private:
+  // Remember operands already supplied for the current control queue head.
+  Register(u3, accepted_D_);
 };
 
 } // namespace smesh

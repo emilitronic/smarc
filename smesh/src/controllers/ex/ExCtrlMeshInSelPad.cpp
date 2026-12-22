@@ -40,11 +40,12 @@ MeshInputRow padInputRow(const MeshInputRow& unpadded, std::uint32_t unpadded_co
 } // namespace
 
 ExCtrlMeshInSelPad::ExCtrlMeshInSelPad(std::string /*name*/, IMPL_CTOR) {
+  accepted_Q_ <= accepted_D_;
   UPDATE(updateReadRespReady)
-      .reads(cntl_bits,
-             mesh_cntl_deq_fire,
+      .reads(cntl_bits, mesh_cntl_deq_fire,
              mesh_a_fire, mesh_b_fire, mesh_d_fire,
              spad_read_resp_data, accum_read_resp_data)
+      .reads(cntl_val, spad_read_resp_val, accum_read_resp_val)
       .writes(spad_read_resp_rdy, accum_read_resp_rdy);
 
   UPDATE(update)
@@ -56,8 +57,12 @@ ExCtrlMeshInSelPad::ExCtrlMeshInSelPad(std::string /*name*/, IMPL_CTOR) {
       .reads(spad_read_resp_val)
       .reads(accum_read_resp_val, spad_read_resp_data)
       .reads(accum_read_resp_data)
+      .reads(accepted_Q_)
       .writes(mesh_a, mesh_b, mesh_d, mesh_a_val, mesh_b_val, mesh_d_val)
       .writes(mesh_a_fire, mesh_b_fire, mesh_d_fire);
+  UPDATE(updateAccepted).reads(accepted_Q_, mesh_cntl_deq_fire,
+      mesh_a_fire, mesh_b_fire, mesh_d_fire)
+      .writes(accepted_D_);
 }
 
 void ExCtrlMeshInSelPad::updateReadRespReady() {
@@ -76,7 +81,9 @@ void ExCtrlMeshInSelPad::updateReadRespReady() {
     accum_read_resp_rdy[bank] = 0;
   }
 
-  if (mesh_cntl_deq_fire != 0) {
+  // Consume each memory response on its own mesh-input handshake, even
+  // if another operand is still holding the control queue head in place.
+  if (cntl_val == 1) {
     if (cntl.a_fire != 0 && mesh_a_fire != 0 && cntl.a_garbage == 0 &&
         cntl.a_unpadded_cols > 0 && cntl.im2colling == 0) {
       if (cntl.a_read_from_acc != 0) {
@@ -172,9 +179,11 @@ void ExCtrlMeshInSelPad::update() {
   const bool dataB_valid = cntl.b_garbage != 0 || cntl.b_unpadded_cols == 0 || (cntl.accumulate_zeros != 0 ? false           : cntl.b_read_from_acc != 0 ? accum_read_resp_val[b_acc_index] != 0 : spad_read_resp_val[b_spad_index] != 0);
   const bool dataD_valid = cntl.d_garbage != 0 || cntl.d_unpadded_cols == 0 || (cntl.preload_zeros    != 0 ? false           : cntl.d_read_from_acc != 0 ? accum_read_resp_val[d_acc_index] != 0 : spad_read_resp_val[d_spad_index] != 0);
 
-  const auto next_mesh_a_val = bit(cntl_val != 0 && cntl.a_fire != 0 && dataA_valid);
-  const auto next_mesh_b_val = bit(cntl_val != 0 && cntl.b_fire != 0 && dataB_valid);
-  const auto next_mesh_d_val = bit(cntl_val != 0 && cntl.d_fire != 0 && dataD_valid);
+  // Do not send the same operand again while the control packet waits.
+  const auto accepted = static_cast<unsigned>(*accepted_Q_);
+  const auto next_mesh_a_val = bit(cntl_val != 0 && cntl.a_fire != 0 && dataA_valid && (accepted & 1u) == 0);
+  const auto next_mesh_b_val = bit(cntl_val != 0 && cntl.b_fire != 0 && dataB_valid && (accepted & 2u) == 0);
+  const auto next_mesh_d_val = bit(cntl_val != 0 && cntl.d_fire != 0 && dataD_valid && (accepted & 4u) == 0);
 
   mesh_a = next_mesh_a;
   mesh_b = next_mesh_b;
@@ -182,9 +191,9 @@ void ExCtrlMeshInSelPad::update() {
   mesh_a_val = next_mesh_a_val;
   mesh_b_val = next_mesh_b_val;
   mesh_d_val = next_mesh_d_val;
-  mesh_a_fire = bit(static_cast<bool>(next_mesh_a_val) && mesh_a_rdy != 0);
-  mesh_b_fire = bit(static_cast<bool>(next_mesh_b_val) && mesh_b_rdy != 0);
-  mesh_d_fire = bit(static_cast<bool>(next_mesh_d_val) && mesh_d_rdy != 0);
+  mesh_a_fire = bit(next_mesh_a_val == 1 && mesh_a_rdy == 1);
+  mesh_b_fire = bit(next_mesh_b_val == 1 && mesh_b_rdy == 1);
+  mesh_d_fire = bit(next_mesh_d_val == 1 && mesh_d_rdy == 1);
 
   const bool d_resp_valid = cntl.d_read_from_acc != 0
       ? accum_read_resp_val[d_acc_index] != 0
@@ -203,6 +212,21 @@ void ExCtrlMeshInSelPad::update() {
           static_cast<unsigned>(mesh_d_fire != 0));
   }
 
+}
+
+void ExCtrlMeshInSelPad::updateAccepted() {
+  unsigned accepted = static_cast<unsigned>(*accepted_Q_);
+  if (mesh_cntl_deq_fire == 1) accepted = 0;
+  else {
+    if (mesh_a_fire == 1) accepted |= 1u;
+    if (mesh_b_fire == 1) accepted |= 2u;
+    if (mesh_d_fire == 1) accepted |= 4u;
+  }
+  if (accepted != *accepted_Q_) accepted_D_ = u3(accepted);
+}
+
+void ExCtrlMeshInSelPad::reset() {
+  accepted_D_.reset(0);
 }
 
 } // namespace smesh

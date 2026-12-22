@@ -137,6 +137,7 @@ int main(int argc, char* argv[]) {
   deq_ctrl.mesh_a_fire << driver.mesh_a_fire;
   deq_ctrl.mesh_b_fire << driver.mesh_b_fire;
   deq_ctrl.mesh_d_fire << driver.mesh_d_fire;
+  deq_ctrl.operands_accepted.wireToConst(u3(0));
   deq_ctrl.mesh_a_rdy << driver.mesh_a_rdy;
   deq_ctrl.mesh_b_rdy << driver.mesh_b_rdy;
   deq_ctrl.mesh_d_rdy << driver.mesh_d_rdy;

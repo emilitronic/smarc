@@ -32,6 +32,7 @@ class ExCtrlMeshCntlDeqCtrl : public Component {
   Input(bit, mesh_a_fire);          // Mesher A input accepted this cycle
   Input(bit, mesh_b_fire);          // Mesher B input accepted this cycle
   Input(bit, mesh_d_fire);          // Mesher D input accepted this cycle
+  Input(u3, operands_accepted);    // A/B/D accepted on earlier cycles for this packet
   Input(bit, mesh_a_rdy);           // Mesher A input is ready
   Input(bit, mesh_b_rdy);           // Mesher B input is ready
   Input(bit, mesh_d_rdy);           // Mesher D input is ready

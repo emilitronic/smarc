@@ -14,7 +14,7 @@ ExCtrlMeshCntlDeqCtrl::ExCtrlMeshCntlDeqCtrl(std::string /*name*/, IMPL_CTOR) {
              cntl_val, cntl_bits,
              mesh_a_fire, mesh_b_fire, mesh_d_fire,
              mesh_a_rdy, mesh_b_rdy)
-      .reads(mesh_d_rdy,
+      .reads(mesh_d_rdy, operands_accepted,
              mesh_req_rdy)
       .writes(mesh_cntl_deq_rdy, mesh_cntl_deq_fire,
               mesh_cntl_req_val, mesh_req_fire);
@@ -22,16 +22,17 @@ ExCtrlMeshCntlDeqCtrl::ExCtrlMeshCntlDeqCtrl(std::string /*name*/, IMPL_CTOR) {
 
 void ExCtrlMeshCntlDeqCtrl::update() {
   const auto cntl = *cntl_bits;
+  const auto accepted = static_cast<unsigned>(*operands_accepted);
   // a valid mesh-control queue entry may be released if:
-  // 1) every required A/B/D input has been accepted (mesh_a/b/d_fire)
+  // 1) every required A/B/D input has been accepted now or on an earlier cycle
   // or is not blocking (!cntl.a/b/d_fire or ! mesh_a/b/d_rdy)
   // 2) if this is the first entry of a request and Mesher is ready to accept it
   // (if it's not the first entry, presumably Mesher has already accepted it so,
   // we don't care about mesh_req_rdy).
   const auto next_mesh_cntl_deq_rdy = bit(
-      (cntl.a_fire == 0 || mesh_a_fire != 0 || mesh_a_rdy == 0) &&
-      (cntl.b_fire == 0 || mesh_b_fire != 0 || mesh_b_rdy == 0) &&
-      (cntl.d_fire == 0 || mesh_d_fire != 0 || mesh_d_rdy == 0) &&
+      (cntl.a_fire == 0 || (accepted & 1u) != 0 || mesh_a_fire != 0 || mesh_a_rdy == 0) &&
+      (cntl.b_fire == 0 || (accepted & 2u) != 0 || mesh_b_fire != 0 || mesh_b_rdy == 0) &&
+      (cntl.d_fire == 0 || (accepted & 4u) != 0 || mesh_d_fire != 0 || mesh_d_rdy == 0) &&
       (cntl.first == 0 || mesh_req_rdy != 0));
   mesh_cntl_deq_rdy  = next_mesh_cntl_deq_rdy;
 

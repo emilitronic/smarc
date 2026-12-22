@@ -458,28 +458,25 @@ void ExCtrlSuiteDriver::updateMonitor() {
     ++mesh_req_count_;
   }
 
-  // A complete mesh row-beat enters only when all three physical inputs fire together.
+  // Mesher accepts A/B/D independently. Compare each stream in order and
+  // count complete rows only after all three operands have arrived.
   const bool a_fire = mesher_a_val == 1 && mesher_a_rdy == 1;
   const bool b_fire = mesher_b_val == 1 && mesher_b_rdy == 1;
   const bool d_fire = mesher_d_val == 1 && mesher_d_rdy == 1;
-  const bool complete_input_row = a_fire && b_fire && d_fire;
-  if ((a_fire || b_fire || d_fire) && !complete_input_row) {
-    // Before the first memory response, only benign A/B fillers may arrive early.
-    mesh_ok_ &= mesh_input_count_ == 0 && a_fire && b_fire && !d_fire &&
-                mesher_a_bits->data == MeshInputRow{} &&
-                mesher_b_bits->data == MeshInputRow{};
-  }
-  if (complete_input_row) {
-    const auto index = mesh_input_count_;
+  const auto check_operand = [&](bool fire, std::size_t operand,
+                                 const MeshInputRow& data) {
+    if (!fire) return;
+    const auto index = mesh_operand_counts_[operand]++;
     mesh_ok_ &= index < test_.expected_mesh_inputs.size();
     if (index < test_.expected_mesh_inputs.size()) {
       const auto& expected = test_.expected_mesh_inputs[index];
-      mesh_ok_ &= mesher_a_bits->data == expected.a &&
-                  mesher_b_bits->data == expected.b &&
-                  mesher_d_bits->data == expected.d;
+      mesh_ok_ &= data == (operand == 0 ? expected.a : operand == 1 ? expected.b : expected.d);
     }
-    ++mesh_input_count_;
-  }
+  };
+  check_operand(a_fire, 0, mesher_a_bits->data);
+  check_operand(b_fire, 1, mesher_b_bits->data);
+  check_operand(d_fire, 2, mesher_d_bits->data);
+  mesh_input_count_ = *std::min_element(mesh_operand_counts_.begin(), mesh_operand_counts_.end());
   if (mesher_resp_val == 1) {
     const auto index = mesh_resp_count_;
     mesh_ok_ &= index < test_.expected_mesh_responses.size();
@@ -568,6 +565,7 @@ void ExCtrlSuiteDriver::reset() {
   resp_count_ = {};
   mesh_req_count_ = 0;
   mesh_input_count_ = 0;
+  mesh_operand_counts_ = {};
   mesh_resp_count_ = 0;
   write_count_ = 0;
   completion_count_.assign(test_.expected_completions.size(), 0);

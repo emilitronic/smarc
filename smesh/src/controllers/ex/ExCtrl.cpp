@@ -326,6 +326,7 @@ ExCtrl::ExCtrl(std::string /*name*/, bool transpose_preload_unroll, IMPL_CTOR) {
   mesh_cntl_deq_ctrl_->mesh_a_fire   << mesh_in_sel_pad_->mesh_a_fire;
   mesh_cntl_deq_ctrl_->mesh_b_fire   << mesh_in_sel_pad_->mesh_b_fire;
   mesh_cntl_deq_ctrl_->mesh_d_fire   << mesh_in_sel_pad_->mesh_d_fire;
+  mesh_cntl_deq_ctrl_->operands_accepted << mesh_in_sel_pad_->accepted_Q_;
   mesh_cntl_deq_ctrl_->mesh_a_rdy    << mesher_->a_rdy;
   mesh_cntl_deq_ctrl_->mesh_b_rdy    << mesher_->b_rdy;
   mesh_cntl_deq_ctrl_->mesh_d_rdy    << mesher_->d_rdy;

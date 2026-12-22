@@ -142,6 +142,7 @@ class ExCtrlSuiteDriver : public Component {
   std::array<std::size_t, kSpBanks> resp_count_{};
   std::size_t mesh_req_count_ = 0;
   std::size_t mesh_input_count_ = 0;
+  std::array<std::size_t, 3> mesh_operand_counts_{};
   std::size_t mesh_resp_count_ = 0;
   std::size_t write_count_ = 0;
   std::vector<std::size_t> completion_count_;
