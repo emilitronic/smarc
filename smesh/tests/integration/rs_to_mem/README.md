@@ -352,10 +352,54 @@ limit of 16 outstanding memory beats), the same tests measure:
 | `loop_ws_dma_k2_latency40` | 221 | 221 |
 | `loop_conv_temporal3_latency40` | 276 | 277 |
 
+Deepening the Norm, Scale and Issue store metadata queues (see
+[Store throughput baselines](#store-throughput-baselines)) shortens the store
+phase of the same tests:
+
+| Test | 8-byte beats | 4-byte beats |
+| --- | ---: | ---: |
+| `loop_ws_dma_latency40` | 195 | 195 |
+| `loop_ws_dma_k2_latency40` | 204 | 204 |
+| `loop_conv_temporal3_latency40` | 259 | 260 |
+
 Run all six cases and display their timing summaries with:
 
 ```bash
 ctest --test-dir build -L latency40 -V
+```
+
+### Store throughput baselines
+
+The `probe_spad_stream`, `probe_acc_narrow_stream`, and
+`probe_acc_full_stream` cases store all rows of the selected local memory twice
+to distinct DRAM addresses and check every output byte. Accum cases include
+the initial loads from DRAM. They run in the default, DIM=8, and 4-byte-beat builds.
+
+At DIM=4, 8-byte beats and zero added memory latency, increasing the Norm,
+Scale and Issue metadata queues from one entry each to 6, 6 and 5 entries
+respectively produces the following `execution_cycles` measurements:
+
+| Test | One-entry queues | Deeper queues |
+| --- | ---: | ---: |
+| `probe_spad_stream` | 167 | 137 |
+| `probe_acc_narrow_stream` | 290 | 114 |
+| `probe_acc_full_stream` | 292 | 168 |
+
+With the deeper queues, the 4-byte-beat build measures 137, 141 and 326 cycles
+for the same three tests. `probe_acc_full_stream` stays at 326 cycles in that
+build whatever the queue depth. Each full-width row needs four write beats, and
+the stream reaches only about 0.5 write beats per cycle because the memory port
+backs up. The likely cause is in the memory model, not smesh, though it has not
+been traced: `MemCtrl` stops accepting requests while its single response FIFO
+is full, write acknowledgements share that FIFO with read data, and
+`DmaMemMux` drains it one entry per cycle. In the DIM=8 build a
+full-width row is also four 8-byte beats, and this test measures the same 326
+cycles.
+
+Run all nine store-stream tests with timing summaries:
+
+```bash
+ctest --test-dir build -L store_stream -V
 ```
 
 ### Measurement definitions

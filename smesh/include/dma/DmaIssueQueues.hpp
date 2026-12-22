@@ -14,6 +14,18 @@ DMA issue queue components.
 
 namespace smesh {
 
+// Original sizes store metadata queues to cover local-memory read latency.
+constexpr std::size_t kDmaWriteNormDepth = kSpadReadDelay + 2;
+constexpr std::size_t kDmaWriteScaleDepth = kSpadReadDelay + 2;
+constexpr std::size_t kDmaWriteIssueDepth = kSpadReadDelay + 1;
+
+template<std::size_t Depth>
+struct DmaWriteQueueState {
+  std::array<DmaWriteReq, Depth> entries{};
+  std::size_t head = 0;
+  std::size_t count = 0;
+};
+
 class DmaReadIssueQueue : public Component {
   DECLARE_COMPONENT(DmaReadIssueQueue);
 
@@ -82,12 +94,9 @@ class DmaWriteNormQueue : public Component {
   void reset();
 
  private:
-  struct Entry {
-    bit valid = 0;
-    DmaWriteReq bits{};
-  };
-  Output(Entry, entry_Q_);
-  Register(Entry, entry_D_);
+  using State = DmaWriteQueueState<kDmaWriteNormDepth>;
+  Output(State, state_Q_);
+  Register(State, state_D_);
 };
 
 class DmaWriteScaleQueue : public Component {
@@ -111,12 +120,9 @@ class DmaWriteScaleQueue : public Component {
   void reset();
 
  private:
-  struct Entry {
-    bit valid = 0;
-    DmaWriteReq bits{};
-  };
-  Output(Entry, entry_Q_);
-  Register(Entry, entry_D_);
+  using State = DmaWriteQueueState<kDmaWriteScaleDepth>;
+  Output(State, state_Q_);
+  Register(State, state_D_);
 };
 
 class DmaWriteIssueQueue : public Component {
@@ -140,12 +146,9 @@ class DmaWriteIssueQueue : public Component {
   void reset();
 
  private:
-  struct Entry {
-    bit valid = 0;
-    DmaWriteReq bits{};
-  };
-  Output(Entry, entry_Q_);
-  Register(Entry, entry_D_);
+  using State = DmaWriteQueueState<kDmaWriteIssueDepth>;
+  Output(State, state_Q_);
+  Register(State, state_D_);
 };
 
 } // namespace smesh

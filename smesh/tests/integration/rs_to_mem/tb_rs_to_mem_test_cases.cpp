@@ -1742,8 +1742,64 @@ static RsMemTestCase makeMultiBlockStoreCase(bool from_accum) {
   return test;
 }
 
+// Store every local-memory row twice to distinct DRAM destinations.
+static RsMemTestCase makeStoreStreamCase(bool from_accum, bool full = false) {
+  RsMemTestCase test{};
+  test.name = !from_accum ? "probe_spad_stream" :
+      full ? "probe_acc_full_stream" : "probe_acc_narrow_stream";
+  test.description = "Store all local-memory rows twice to DRAM";
+  test.max_cycles = 2000;
+  test.drain_cycles = 16;
+  constexpr std::uint64_t in = 0x80030000, out = 0x80040000;
+  const auto rows = from_accum ? kAccRows : kSpRows;
+  const auto in_row_bytes = kDim * sizeof(Acc);
+  const auto out_row_bytes = kDim * (full ? sizeof(Acc) : sizeof(Elem));
+  std::vector<std::vector<std::uint8_t>> expected_rows;
+  for (std::size_t r = 0; r < rows; ++r) {
+    MeshInputRow narrow{};
+    std::vector<std::uint8_t> wide;
+    for (std::size_t c = 0; c < kDim; ++c) {
+      const int value = from_accum ? int((r * 5 + c * 3) % 100) - 50 :
+                                     int((r * 7 + c * 3) % 100);
+      narrow[c] = static_cast<Elem>(value);
+      const auto word = static_cast<std::uint32_t>(value);
+      for (std::size_t byte = 0; byte < sizeof(Acc); ++byte) {
+        wide.push_back(static_cast<std::uint8_t>(word >> (8 * byte)));
+      }
+    }
+    if (from_accum) test.dram_initial.push_back({in + r * in_row_bytes, wide});
+    else test.spad_rows.push_back({makeSpAddr(r), narrow});
+    expected_rows.push_back(full ? wide : rowBytes(narrow));
+  }
+  if (from_accum) {
+    test.program.push_back(loopCommand(SmeshFunct::Config,
+        packConfigLoadRs1(0, kDim), in_row_bytes));
+    for (std::size_t r = 0; r < rows; r += kDim) {
+      test.expected_completion_tags.push_back(test.program.size());
+      test.program.push_back(loopCommand(SmeshFunct::Mvin, in + r * in_row_bytes,
+          packLocal(makeAccAddr(r), MatrixShape{kDim, kDim})));
+    }
+  }
+  test.program.push_back(loopCommand(SmeshFunct::Config, packConfig(ConfigKind::Store),
+      (std::uint64_t{kAccScaleIdentityBits} << 32) | out_row_bytes));
+  for (unsigned pass = 0; pass < 2; ++pass) {
+    for (std::size_t r = 0; r < rows; r += kDim) {
+      const auto dst = out + (pass * rows + r) * out_row_bytes;
+      const auto local = from_accum ? makeAccAddr(r, false, full) : makeSpAddr(r);
+      test.expected_completion_tags.push_back(test.program.size());
+      test.program.push_back(loopCommand(SmeshFunct::Mvout, dst,
+          packLocal(local, MatrixShape{kDim, kDim})));
+      for (std::size_t i = 0; i < kDim; ++i) {
+        test.expected_dram.push_back({dst + i * out_row_bytes, expected_rows[r + i]});
+      }
+    }
+  }
+  return test;
+}
+
 std::vector<RsMemTestCase> rsMemTestCases() {
   auto tests = std::vector<RsMemTestCase>{
+      makeStoreStreamCase(false), makeStoreStreamCase(true), makeStoreStreamCase(true, true),
       makeBasicCase(), makeMulPreCase(), makeConcurrentBanksCase(),
       makeSameBankSerializesCase(), makeLoopWsCase(), makeLoopWsDmaCase(), makeLoopConvDmaCase(),
       makeLoopWsDmaI2Case(), makeLoopWsDmaK2Case(), makeFullWidthAccumLoadCase(),

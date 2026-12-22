@@ -10,6 +10,23 @@ DMA issue queue implementations.
 
 namespace smesh {
 
+namespace {
+// Advance the registered circular queue on accepted enqueue/dequeue transfers.
+template<std::size_t Depth>
+void advanceQueue(DmaWriteQueueState<Depth>& next, bool pop, bool push,
+                  const DmaWriteReq& bits) {
+  if (pop) {
+    next.head = (next.head + 1) % Depth;
+    --next.count;
+  }
+  if (push) {
+    const auto tail = (next.head + next.count) % Depth;
+    next.entries[tail] = bits;
+    ++next.count;
+  }
+}
+} // namespace
+
 DmaReadIssueQueue::DmaReadIssueQueue(std::string /*name*/, IMPL_CTOR) {
   UPDATE(updateReady).reads(req_out).writes(req_rdy);
   UPDATE(update).reads(req_val, req_rdy, req_bits).writes(req_out);
@@ -88,120 +105,109 @@ void DmaWriteDispatchQueue::reset() {
 }
 
 DmaWriteNormQueue::DmaWriteNormQueue(std::string /*name*/, IMPL_CTOR) {
-  entry_Q_ <= entry_D_;
-  UPDATE(updateEnqReady).reads(entry_Q_).writes(enq_rdy);
-  UPDATE(updateDeqView).reads(entry_Q_).writes(deq_val, deq_bits);
-  UPDATE(updateStorage).reads(entry_Q_, enq_val, enq_rdy, enq_bits, deq_rdy)
-                       .writes(entry_D_);
+  state_Q_ <= state_D_;
+  UPDATE(updateEnqReady).reads(state_Q_).writes(enq_rdy);
+  UPDATE(updateDeqView).reads(state_Q_).writes(deq_val, deq_bits);
+  UPDATE(updateStorage).reads(state_Q_, enq_val, enq_rdy, enq_bits, deq_rdy)
+                       .writes(state_D_);
 }
 
 void DmaWriteNormQueue::updateEnqReady() {
-  // Keep the original one-entry queue's empty-slot-only acceptance policy.
-  enq_rdy = bit(entry_Q_->valid == 0);
+  enq_rdy = bit(state_Q_->count < kDmaWriteNormDepth);
 }
 
 void DmaWriteNormQueue::updateDeqView() {
-  deq_val = entry_Q_->valid;
-  deq_bits = entry_Q_->valid == 1 ? entry_Q_->bits : DmaWriteReq{};
+  const auto& state = *state_Q_;
+  deq_val = bit(state.count != 0);
+  deq_bits = state.count != 0 ? state.entries[state.head] : DmaWriteReq{};
 }
 
 void DmaWriteNormQueue::updateStorage() {
-  auto next = *entry_Q_;
-  const bool pop = next.valid == 1 && deq_rdy == 1;
+  auto next = *state_Q_;
+  const bool pop = next.count != 0 && deq_rdy == 1;
   const bool push = enq_val == 1 && enq_rdy == 1;
   if (!pop && !push) return;
-  if (pop) next = Entry{};
-  if (push) {
-    next.valid = 1;
-    next.bits = *enq_bits;
-  }
-  entry_D_ = next;
-  trace("dma_write_norm_queue: pop=%u push=%u valid=%u cmd_id=%u\n",
-        unsigned(pop), unsigned(push), unsigned(next.valid), unsigned(next.bits.cmd_id));
+  advanceQueue(next, pop, push, *enq_bits);
+  state_D_ = next;
+  trace("dma_write_norm_queue: pop=%u push=%u count=%zu\n",
+        unsigned(pop), unsigned(push), next.count);
 }
 
 void DmaWriteNormQueue::reset() {
-  entry_D_.reset(Entry{});
+  state_D_.reset(State{});
   enq_rdy.reset(0);
   deq_val.reset(0);
   deq_bits.reset(DmaWriteReq{});
 }
 
 DmaWriteScaleQueue::DmaWriteScaleQueue(std::string /*name*/, IMPL_CTOR) {
-  entry_Q_ <= entry_D_;
-  UPDATE(updateEnqReady).reads(entry_Q_).writes(enq_rdy);
-  UPDATE(updateDeqView).reads(entry_Q_).writes(deq_val, deq_bits);
-  UPDATE(updateStorage).reads(entry_Q_, enq_val, enq_rdy, enq_bits, deq_rdy)
-                       .writes(entry_D_);
+  state_Q_ <= state_D_;
+  UPDATE(updateEnqReady).reads(state_Q_).writes(enq_rdy);
+  UPDATE(updateDeqView).reads(state_Q_).writes(deq_val, deq_bits);
+  UPDATE(updateStorage).reads(state_Q_, enq_val, enq_rdy, enq_bits, deq_rdy)
+                       .writes(state_D_);
 }
 
 void DmaWriteScaleQueue::updateEnqReady() {
-  // Keep the original one-entry queue's empty-slot-only acceptance policy.
-  enq_rdy = bit(entry_Q_->valid == 0);
+  enq_rdy = bit(state_Q_->count < kDmaWriteScaleDepth);
 }
 
 void DmaWriteScaleQueue::updateDeqView() {
-  deq_val = entry_Q_->valid;
-  deq_bits = entry_Q_->valid == 1 ? entry_Q_->bits : DmaWriteReq{};
+  const auto& state = *state_Q_;
+  deq_val = bit(state.count != 0);
+  deq_bits = state.count != 0 ? state.entries[state.head] : DmaWriteReq{};
 }
 
 void DmaWriteScaleQueue::updateStorage() {
-  auto next = *entry_Q_;
-  const bool pop = next.valid == 1 && deq_rdy == 1;
+  auto next = *state_Q_;
+  const bool pop = next.count != 0 && deq_rdy == 1;
   const bool push = enq_val == 1 && enq_rdy == 1;
   if (!pop && !push) return;
-  if (pop) next = Entry{};
-  if (push) {
-    next.valid = 1;
-    next.bits = *enq_bits;
-  }
-  entry_D_ = next;
-  trace("dma_write_scale_queue: pop=%u push=%u valid=%u cmd_id=%u\n",
-        unsigned(pop), unsigned(push), unsigned(next.valid), unsigned(next.bits.cmd_id));
+  advanceQueue(next, pop, push, *enq_bits);
+  state_D_ = next;
+  trace("dma_write_scale_queue: pop=%u push=%u count=%zu\n",
+        unsigned(pop), unsigned(push), next.count);
 }
 
 void DmaWriteScaleQueue::reset() {
-  entry_D_.reset(Entry{});
+  state_D_.reset(State{});
   enq_rdy.reset(0);
   deq_val.reset(0);
   deq_bits.reset(DmaWriteReq{});
 }
 
 DmaWriteIssueQueue::DmaWriteIssueQueue(std::string /*name*/, IMPL_CTOR) {
-  entry_Q_ <= entry_D_;
-  UPDATE(updateEnqReady).reads(entry_Q_).writes(enq_rdy);
-  UPDATE(updateDeqView).reads(entry_Q_).writes(deq_val, deq_bits);
-  UPDATE(updateStorage).reads(entry_Q_, enq_val, enq_rdy, enq_bits, deq_rdy)
-                       .writes(entry_D_);
+  state_Q_ <= state_D_;
+  UPDATE(updateEnqReady).reads(state_Q_, deq_rdy).writes(enq_rdy);
+  UPDATE(updateDeqView).reads(state_Q_).writes(deq_val, deq_bits);
+  UPDATE(updateStorage).reads(state_Q_, enq_val, enq_rdy, enq_bits, deq_rdy)
+                       .writes(state_D_);
 }
 
 void DmaWriteIssueQueue::updateEnqReady() {
-  // Keep the original one-entry queue's empty-slot-only acceptance policy.
-  enq_rdy = bit(entry_Q_->valid == 0);
+  // Original's pipe=true allows a full queue to dequeue and enqueue together.
+  enq_rdy = bit(state_Q_->count < kDmaWriteIssueDepth || deq_rdy == 1);
 }
 
 void DmaWriteIssueQueue::updateDeqView() {
-  deq_val = entry_Q_->valid;
-  deq_bits = entry_Q_->valid == 1 ? entry_Q_->bits : DmaWriteReq{};
+  const auto& state = *state_Q_;
+  deq_val = bit(state.count != 0);
+  deq_bits = state.count != 0 ? state.entries[state.head] : DmaWriteReq{};
 }
 
 void DmaWriteIssueQueue::updateStorage() {
-  auto next = *entry_Q_;
-  const bool pop = next.valid == 1 && deq_rdy == 1;
+  auto next = *state_Q_;
+  const bool pop = next.count != 0 && deq_rdy == 1;
   const bool push = enq_val == 1 && enq_rdy == 1;
   if (!pop && !push) return;
-  if (pop) next = Entry{};
-  if (push) {
-    next.valid = 1;
-    next.bits = *enq_bits;
-  }
-  entry_D_ = next;
-  trace("dma_write_issue_queue: pop=%u push=%u valid=%u cmd_id=%u\n",
-        unsigned(pop), unsigned(push), unsigned(next.valid), unsigned(next.bits.cmd_id));
+  advanceQueue(next, pop, push, *enq_bits);
+  state_D_ = next;
+  trace("dma_write_issue_queue: pop=%u push=%u count=%zu\n",
+        unsigned(pop), unsigned(push), next.count);
 }
 
 void DmaWriteIssueQueue::reset() {
-  entry_D_.reset(Entry{});
+  state_D_.reset(State{});
   enq_rdy.reset(0);
   deq_val.reset(0);
   deq_bits.reset(DmaWriteReq{});

@@ -137,6 +137,11 @@ foreach(variant IN ITEMS default dim8 beat4)
     set_tests_properties(smesh_rs_to_mem_${variant}_${case} PROPERTIES
       LABELS "integration;rs_to_mem;dma;${variant}" TIMEOUT 30)
   endforeach()
+  foreach(case IN ITEMS probe_spad_stream probe_acc_narrow_stream probe_acc_full_stream)
+    add_test(NAME smesh_rs_to_mem_${variant}_${case} COMMAND ${pool_runner} -test=${case})
+    set_tests_properties(smesh_rs_to_mem_${variant}_${case} PROPERTIES
+      LABELS "integration;rs_to_mem;store_stream;${variant}" TIMEOUT 30)
+  endforeach()
 endforeach()
 
 # Every size/feature variant uses the same test monitor and performance helper.

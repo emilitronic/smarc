@@ -15,7 +15,7 @@ namespace {
 class Driver : public Component {
   DECLARE_COMPONENT(Driver);
  public:
-  Driver(std::string name, COMPONENT_CTOR);
+  Driver(std::size_t depth, bool pipe, COMPONENT_CTOR);
   Clock(clk);
   Output(bit, enq_val);
   Output(smesh::DmaWriteReq, enq_bits);
@@ -26,17 +26,25 @@ class Driver : public Component {
   void drive();
   void observe();
   void reset();
-  bool passed() const { return good_ && expected_.empty() && popped_ > 10 && held_ > 5; }
+  bool passed() const {
+    return good_ && expected_.empty() && popped_ > 10 && held_ > 5 &&
+        saw_full_ && saw_simultaneous_ && (!pipe_ || saw_full_refill_);
+  }
  private:
   Output(u16, cycle_Q_);
   Register(u16, cycle_D_);
   std::deque<smesh::DmaWriteReq> expected_;
+  const std::size_t depth_;
+  const bool pipe_;
+  bool saw_full_ = false;
+  bool saw_simultaneous_ = false;
+  bool saw_full_refill_ = false;
   bool good_ = true;
   unsigned popped_ = 0;
   unsigned held_ = 0;
 };
 
-Driver::Driver(std::string /*name*/, IMPL_CTOR) {
+Driver::Driver(std::size_t depth, bool pipe, IMPL_CTOR) : depth_(depth), pipe_(pipe) {
   cycle_Q_ <= cycle_D_;
   UPDATE(drive).reads(cycle_Q_).writes(enq_val, enq_bits, deq_rdy);
   UPDATE(observe).reads(cycle_Q_, enq_val, enq_bits, enq_rdy, deq_val, deq_bits, deq_rdy)
@@ -46,7 +54,7 @@ Driver::Driver(std::string /*name*/, IMPL_CTOR) {
 void Driver::drive() {
   const auto cycle = unsigned(*cycle_Q_);
   enq_val = bit(Sim::state != Sim::SimResetting && cycle < 70 && cycle % 7 != 0);
-  deq_rdy = bit(cycle % 5 >= 2);
+  deq_rdy = bit(cycle >= depth_ + 2 && cycle % 5 >= 2);
   smesh::DmaWriteReq req{};
   req.vaddr = 0x80000000ull + cycle;
   req.cmd_id = cycle;
@@ -60,7 +68,14 @@ void Driver::observe() {
   cycle_D_ = unsigned(*cycle_Q_) + 1;
   const bool valid = !expected_.empty();
   // Compare this cycle's outputs to transfers from previous cycles only.
-  good_ = good_ && (deq_val == 1) == valid && (enq_rdy == 1) == !valid;
+  const bool full = expected_.size() == depth_;
+  const bool ready = !full || (pipe_ && deq_rdy == 1);
+  const bool pop = deq_val == 1 && deq_rdy == 1;
+  const bool push = enq_val == 1 && enq_rdy == 1;
+  good_ = good_ && (deq_val == 1) == valid && (enq_rdy == 1) == ready;
+  saw_full_ |= full;
+  saw_simultaneous_ |= pop && push;
+  saw_full_refill_ |= full && pop && push;
   if (valid) {
     const auto& expected = expected_.front();
     good_ = good_ && deq_bits->vaddr == expected.vaddr &&
@@ -74,6 +89,7 @@ void Driver::observe() {
     ++popped_;
   }
   if (enq_val == 1 && enq_rdy == 1) expected_.push_back(*enq_bits);
+  good_ &= expected_.size() <= depth_;
 }
 
 void Driver::reset() {
@@ -84,6 +100,7 @@ void Driver::reset() {
   expected_.clear();
   good_ = true;
   popped_ = held_ = 0;
+  saw_full_ = saw_simultaneous_ = saw_full_refill_ = false;
 }
 
 template<class Queue>
@@ -106,7 +123,9 @@ int main(int argc, char* argv[]) {
   smesh::DmaWriteNormQueue norm("Norm");
   smesh::DmaWriteScaleQueue scale("Scale");
   smesh::DmaWriteIssueQueue issue("Issue");
-  Driver norm_driver("NormDriver"), scale_driver("ScaleDriver"), issue_driver("IssueDriver");
+  Driver norm_driver(smesh::kDmaWriteNormDepth, false);
+  Driver scale_driver(smesh::kDmaWriteScaleDepth, false);
+  Driver issue_driver(smesh::kDmaWriteIssueDepth, true);
   Clock clk;
   connect(norm, norm_driver, clk);
   connect(scale, scale_driver, clk);
