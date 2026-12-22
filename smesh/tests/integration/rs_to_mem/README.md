@@ -271,6 +271,7 @@ nonzero exit status. It is not registered as a passing CTest regression:
 - `max_pool`: loads a 2x4 spatial region into Accum, then uses StCtrl to perform 2x2 signed max pooling with stride two. Checks output channel values, untouched DRAM guard bytes, completion tags, and a subsequent ordinary store.
 - `max_pool_padded`: repeats the pooling test with zero padding at the boundaries, including windows where zero beats negative data.
 - `max_pool_spad`: exercises the same unpadded pooling operation using Spad as the source. All three pooling cases run in default, DIM8, and four-byte memory builds.
+- `multiblock_spad_store`, `multiblock_accum_store`: store two logical rows spanning multiple local-memory column blocks, including a partial final block. Check all destination bytes and guard bytes between rows at DIM4, DIM8, and four-byte memory builds.
 - `dim8_loads`: separate `dim=8` build; full and partial SPAD/Accum row loads.
 
 **Cross-controller interaction**

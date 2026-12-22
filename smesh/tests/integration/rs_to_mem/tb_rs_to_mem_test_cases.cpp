@@ -1594,6 +1594,52 @@ RsMemTestCase makeDim8LoadsCase() {
   return test;
 }
 
+// Two column blocks per logical row, with a partial final block and DRAM guards.
+static RsMemTestCase makeMultiBlockStoreCase(bool from_accum) {
+  RsMemTestCase test{};
+  test.name = from_accum ? "multiblock_accum_store" : "multiblock_spad_store";
+  test.description = "Store two logical rows spanning multiple local rows, with partial tails";
+  test.max_cycles = 600;
+  constexpr unsigned rows = 2;
+  constexpr unsigned cols = kDim + 3;
+  constexpr unsigned stride = cols + 3;
+  constexpr std::uint64_t input_base = 0x80018000;
+  constexpr std::uint64_t output_base = 0x80019000;
+  const auto source = from_accum ? makeAccAddr(0) : makeSpAddr(0);
+  const unsigned element_bytes = from_accum ? sizeof(Acc) : sizeof(Elem);
+  test.program.push_back(loopCommand(SmeshFunct::Config,
+      packConfigLoadRs1(0, kDim, kMvinScaleIdentityBits), kDim * element_bytes));
+
+  std::vector<std::uint8_t> expected(rows * stride, 0x5a);
+  test.dram_initial.push_back({output_base, expected});
+  for (unsigned block = 0; block < 2; ++block) {
+    const unsigned count = block == 0 ? kDim : 3;
+    const auto base = input_base + block * 0x100;
+    std::vector<std::uint8_t> input(rows * kDim * element_bytes, 0);
+    for (unsigned r = 0; r < rows; ++r) {
+      for (unsigned col = 0; col < count; ++col) {
+        const int value = int(1 + r * cols + block * kDim + col) - 20;
+        const auto encoded = static_cast<std::uint32_t>(value);
+        for (unsigned byte = 0; byte < element_bytes; ++byte)
+          input[(r * kDim + col) * element_bytes + byte] = encoded >> (8 * byte);
+        expected[r * stride + block * kDim + col] = static_cast<std::uint8_t>(value);
+      }
+    }
+    test.dram_initial.push_back({base, input});
+    test.expected_completion_tags.push_back(test.program.size());
+    test.program.push_back(loopCommand(SmeshFunct::Mvin, base,
+        packLocal(source + block * kDim, MatrixShape{rows, count})));
+  }
+  test.program.push_back(loopCommand(SmeshFunct::Config, packConfig(ConfigKind::Store),
+      (std::uint64_t{kAccScaleIdentityBits} << 32) | stride));
+  test.expected_completion_tags.push_back(test.program.size());
+  test.program.push_back(loopCommand(SmeshFunct::Mvout, output_base,
+      packLocal(source, MatrixShape{rows, cols})));
+  test.expected_dram.push_back({output_base, expected});
+  if (from_accum) test.min_store_accum_reads = 2 * rows;
+  return test;
+}
+
 std::vector<RsMemTestCase> rsMemTestCases() {
   auto tests = std::vector<RsMemTestCase>{
       makeBasicCase(), makeMulPreCase(), makeConcurrentBanksCase(),
@@ -1604,6 +1650,8 @@ std::vector<RsMemTestCase> rsMemTestCases() {
   tests.push_back(makeMaxPoolCase(false));
   tests.push_back(makeMaxPoolCase(true));
   tests.push_back(makeMaxPoolCase(false, true));
+  tests.push_back(makeMultiBlockStoreCase(false));
+  tests.push_back(makeMultiBlockStoreCase(true));
   tests.push_back(makeTransposeCase(true));
   tests.push_back(makeTransposeCase(true, false, true));
   if (kDim == 4) tests.push_back(makeTransposeCase(false, true));

@@ -114,6 +114,11 @@ foreach(variant IN ITEMS default dim8 beat4)
     set_tests_properties(${pool_test} PROPERTIES
       LABELS "integration;rs_to_mem;pooling;${variant}" TIMEOUT 30)
   endforeach()
+  foreach(case IN ITEMS multiblock_spad_store multiblock_accum_store)
+    add_test(NAME smesh_rs_to_mem_${variant}_${case} COMMAND ${pool_runner} -test=${case})
+    set_tests_properties(smesh_rs_to_mem_${variant}_${case} PROPERTIES
+      LABELS "integration;rs_to_mem;dma;${variant}" TIMEOUT 30)
+  endforeach()
 endforeach()
 
 # Every size/feature variant uses the same test monitor and performance helper.

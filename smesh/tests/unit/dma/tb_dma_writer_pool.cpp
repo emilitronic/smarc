@@ -38,6 +38,7 @@ class Driver : public Component {
  private:
   void add(int value, bool pool, bool store, bool zero = false, unsigned bytes = smesh::kDim);
   void expect(std::initializer_list<int> pattern, unsigned bytes = smesh::kDim);
+  void addBlocks();
   Output(u16, index_Q_);
   Register(u16, index_D_);
   Output(u16, cycle_Q_);
@@ -84,6 +85,41 @@ void Driver::expect(std::initializer_list<int> pattern, unsigned bytes) {
   }
 }
 
+void Driver::addBlocks() {
+  // Three blocks of one logical row share the same destination and command ID.
+  // The final block is a short zero row; neither earlier block may be lost.
+  const auto start = rows_.size();
+  add(11, false, false);
+  add(23, false, false);
+  add(99, false, true, true, 3);
+  const auto base = rows_[start].issue.vaddr;
+  for (unsigned block = 0; block < 3; ++block) {
+    auto& req = rows_[start + block];
+    req.issue.vaddr = base;
+    req.issue.cmd_id = start;
+    req.issue.block = block;
+  }
+  constexpr unsigned bytes = 2 * smesh::kDim + 3;
+  for (unsigned offset = 0; offset < bytes; offset += smesh::kMemBeatBytes) {
+    ExpectedBeat beat{};
+    beat.accepted_rows = rows_.size();
+    beat.req.addr = std::uint64_t(base) + offset;
+    beat.req.id = start;
+    beat.req.write = 1;
+    const auto count = std::min<unsigned>(smesh::kMemBeatBytes, bytes - offset);
+    beat.req.size = count;
+    std::uint64_t data = 0;
+    for (unsigned byte = 0; byte < count; ++byte) {
+      const auto pos = offset + byte;
+      const int magnitude = pos < smesh::kDim ? 11 : pos < 2 * smesh::kDim ? 23 : 0;
+      const int value = pos % 2 ? -magnitude : magnitude;
+      data |= std::uint64_t(static_cast<std::uint8_t>(value)) << (8 * byte);
+    }
+    beat.req.wdata = data;
+    expected_.push_back(beat);
+  }
+}
+
 Driver::Driver(std::string /*name*/, IMPL_CTOR) {
   index_Q_ <= index_D_;
   cycle_Q_ <= cycle_D_;
@@ -105,6 +141,8 @@ Driver::Driver(std::string /*name*/, IMPL_CTOR) {
   expect({-11, 11}, smesh::kDim * sizeof(smesh::Acc)); // ordinary multi-beat write
   add(-127, false, false);
   add(127, true, true); expect({127}); // new window, signed extrema
+  addBlocks();
+  add(-13, false, true); expect({-13, 13}); // return to an ordinary one-block store
 }
 
 void Driver::drive() {

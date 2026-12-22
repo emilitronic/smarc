@@ -12,13 +12,15 @@ namespace smesh {
 
 DmaWriter::DmaWriter(std::string /*name*/, IMPL_CTOR) {
   pool_data_Q_ <= pool_data_D_;
+  block_data_Q_ <= block_data_D_;
   active_valid_Q_ <= active_valid_D_; // is a row already partway through being sent
   active_req_Q_   <= active_req_D_;   // the row write request
   offset_Q_       <= offset_D_;
   UPDATE(updateReady).reads(active_valid_Q_).writes(req_rdy);
   UPDATE(update)
-      .reads(req_val, req_bits, req_rdy, pool_data_Q_, active_valid_Q_, active_req_Q_, offset_Q_, mem_req)
-      .writes(mem_req, pool_data_D_, active_valid_D_, active_req_D_, offset_D_);
+      .reads(req_val, req_bits, req_rdy, pool_data_Q_, block_data_Q_, active_valid_Q_, active_req_Q_, offset_Q_)
+      .reads(mem_req)
+      .writes(mem_req, pool_data_D_, block_data_D_, active_valid_D_, active_req_D_, offset_D_);
 }
 
 void DmaWriter::updateReady() {
@@ -30,6 +32,12 @@ void DmaWriter::update() {
   if (!continuing && (req_val == 0 || req_rdy == 0)) return;
   // Proceed if a row is in progress or a new row is being offered (val) and accepted (rdy)...
   auto writer_req        = continuing ? *active_req_Q_ : *req_bits;
+  constexpr auto block_bytes = kDim * sizeof(Elem);
+  const auto block = static_cast<unsigned>(writer_req.issue.block);
+  const auto len = static_cast<unsigned>(writer_req.len_bytes);
+  const auto block_offset = block * block_bytes;
+  auto block_data = *block_data_Q_;
+  assert_always(len > 0 && len <= writer_req.data.size(), "DmaWriter store length exceeds its row payload");
   if (!continuing) {
     // Accept one window position. The first position replaces the saved row;
     // later positions compare each channel against its saved maximum.
@@ -51,15 +59,26 @@ void DmaWriter::update() {
       writer_req.data_is_all_zeros = 0;
     }
     pool_data_D_ = writer_req.data;
-    trace("dma_writer: accept row pool_en=%u store_en=%u cmd_id=%u\n",
-          unsigned(writer_req.issue.pool_en), unsigned(writer_req.issue.store_en),
+    // All column blocks use the same DRAM row base. Save narrow blocks at
+    // their byte offsets; the final block's length determines the total length.
+    if (writer_req.issue.pool_en == 0 && (block != 0 || writer_req.issue.store_en == 0)) {
+      assert_always(writer_req.data_is_full_width == 0 && len <= block_bytes,
+                    "DmaWriter multi-block stores require narrow elements");
+      assert_always(block_offset + len <= block_data.size(),
+                    "DmaWriter multi-block store exceeds DMA row buffer");
+      for (std::size_t byte = 0; byte < len; ++byte) {
+        block_data[block_offset + byte] = writer_req.data[byte];
+      }
+      block_data_D_ = block_data;
+    }
+    trace("dma_writer: accept row block=%u pool_en=%u store_en=%u cmd_id=%u\n",
+          block, unsigned(writer_req.issue.pool_en), unsigned(writer_req.issue.store_en),
           unsigned(writer_req.issue.cmd_id));
-    // Intermediate pooling positions update maxima without sending any beats.
+    // Intermediate window positions or column blocks do not send any beats.
     if (writer_req.issue.store_en == 0) return;
   }
   const auto offset      = continuing ? static_cast<std::uint16_t>(*offset_Q_) : 0u;
-  const auto total_bytes = static_cast<std::uint16_t>(writer_req.len_bytes); // bytes in the row
-  assert_always(total_bytes > 0 && total_bytes <= writer_req.data.size(), "DmaWriter store length exceeds its row payload");
+  const auto total_bytes = block_offset + len; // bytes in the complete logical row
   assert_always(offset < total_bytes, "DmaWriter beat offset exceeds store length");
   if (mem_req.full()) { // o/p req FIFO is not ready to accept a new request, so stall
     if (!continuing) {  // if it's a new request, save request and initialize offset
@@ -79,11 +98,10 @@ void DmaWriter::update() {
   req.id    = issue.cmd_id;
   // pack the data payloads, copy beat_bytes from saved row into low bytes of req's data word
   std::uint64_t data = 0;
-  if (writer_req.data_is_all_zeros == 0) {
-    for (std::size_t byte = 0; byte < beat_bytes; ++byte) {
-      // select bytes from array (right to left) and pack them in to 8-B word (right to left) (little-endian)
-      data |= static_cast<std::uint64_t>(writer_req.data[offset + byte]) << (8 * byte);
-    }
+  for (std::size_t byte = 0; byte < beat_bytes; ++byte) {
+    // A beat can cross a column-block boundary; the assembled row is contiguous.
+    const auto value = block != 0 ? block_data[offset + byte] : writer_req.data[offset + byte];
+    data |= static_cast<std::uint64_t>(value) << (8 * byte);
   }
   req.wdata = u64(data);
   mem_req.push(req); // place beat into mem request FIFO
@@ -103,6 +121,7 @@ void DmaWriter::update() {
 
 void DmaWriter::reset() {
   pool_data_D_.reset(StWriterData{});
+  block_data_D_.reset(BlockData{});
   req_rdy.reset(0);
   active_valid_D_.reset(0);
   active_req_D_.reset(StWriterReq{});
