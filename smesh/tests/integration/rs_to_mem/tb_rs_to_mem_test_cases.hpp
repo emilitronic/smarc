@@ -59,6 +59,7 @@ struct RsMemTestCase {
   // Optional exact PRELOAD/COMPUTE sequence accepted from LoopConv's output.
   std::vector<SmeshCmd> expected_conv_execute;
   bool posted_writes = false;
+  int mem_latency = 0; // Extra memory-controller delay in cycles per request.
   bool expect_loop_release = false;
   bool expect_conv_release = false;
   int mvin_scale_latency = 1;

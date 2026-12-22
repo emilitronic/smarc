@@ -89,6 +89,16 @@ add_test(NAME smesh_rs_to_mem_loop_conv_padding COMMAND tb_rs_to_mem_suite -test
 add_test(NAME smesh_rs_to_mem_loop_conv_images COMMAND tb_rs_to_mem_suite -test=loop_conv_images)
 add_test(NAME smesh_rs_to_mem_loop_ws_dma_i2 COMMAND tb_rs_to_mem_suite -test=loop_ws_dma_i2)
 add_test(NAME smesh_rs_to_mem_loop_ws_dma_k2 COMMAND tb_rs_to_mem_suite -test=loop_ws_dma_k2)
+foreach(case IN ITEMS loop_ws_dma loop_ws_dma_k2 loop_conv_temporal3)
+  add_test(NAME smesh_rs_to_mem_${case}_latency40
+    COMMAND tb_rs_to_mem_suite -test=${case}_latency40)
+  add_test(NAME smesh_rs_to_mem_beat4_${case}_latency40
+    COMMAND tb_rs_to_mem_suite_beat4 -test=${case}_latency40)
+  set_tests_properties(smesh_rs_to_mem_${case}_latency40 PROPERTIES
+    LABELS "integration;rs_to_mem;latency40" TIMEOUT 30)
+  set_tests_properties(smesh_rs_to_mem_beat4_${case}_latency40 PROPERTIES
+    LABELS "integration;rs_to_mem;latency40;beat4" TIMEOUT 30)
+endforeach()
 foreach(case IN ITEMS loop_ws_shared_spad loop_ws_separate_spad loop_ws_store_only)
   add_test(NAME smesh_rs_to_mem_${case} COMMAND tb_rs_to_mem_suite -test=${case})
   add_test(NAME smesh_rs_to_mem_beat4_${case} COMMAND tb_rs_to_mem_suite_beat4 -test=${case})

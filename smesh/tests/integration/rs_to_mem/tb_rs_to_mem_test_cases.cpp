@@ -1772,6 +1772,15 @@ std::vector<RsMemTestCase> rsMemTestCases() {
     tests.push_back(makeLoopWsOverlapCase(true));
     tests.push_back(makeLoopWsOverlapCase(false));
     tests.push_back(makeLoopWsOverlapCase(true, true));
+    // Preserve the numerical checks and command streams of the original cases.
+    for (auto delayed : {makeLoopWsDmaCase(), makeLoopWsDmaK2Case(),
+                         makeLoopConvTemporal3Case()}) {
+      delayed.name += "_latency40";
+      delayed.description += " with 40-cycle memory latency";
+      delayed.mem_latency = 40;
+      delayed.max_cycles = 6000;
+      tests.push_back(std::move(delayed));
+    }
   }
   if (kDim == 8) tests.push_back(makeDim8LoadsCase());
   if (kMemBeatBytes == 4) {

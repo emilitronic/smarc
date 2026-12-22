@@ -324,6 +324,30 @@ checks remain separate. Reset and memory-image setup happen before sampling
 begins. All measurement code lives under `tests/`; the functional Smesh
 components contain no added measurement ports or counters.
 
+### Memory latency baselines
+
+Each `RsMemTestCase` can set `mem_latency`, the extra delay in cycles applied
+by `MemCtrl` to each memory request. The default is zero. The `_latency40`
+cases use the same commands, input data, and numerical checks as their
+ordinary counterparts, with 40 added memory latency cycles.
+
+With DIM=4 and DmaReader supporting multiple outstanding beats within one
+active `DmaReadReq`, the measured `execution_cycles` are:
+
+| Test | 8-byte beats | 4-byte beats |
+| --- | ---: | ---: |
+| `loop_ws_dma_latency40` | 609 | 609 |
+| `loop_ws_dma_k2_latency40` | 774 | 778 |
+| `loop_conv_temporal3_latency40` | 657 | 658 |
+
+These are reference measurements taken before enabling overlap between
+different `DmaReadReq` packets, not fixed timing assertions.
+Run all six cases and display their timing summaries with:
+
+```bash
+ctest --test-dir build -L latency40 -V
+```
+
 ### Measurement definitions
 
 | Name | Meaning |
