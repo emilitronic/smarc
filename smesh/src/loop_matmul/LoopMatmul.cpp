@@ -28,6 +28,25 @@ bool isLoopCommand(SmeshFunct funct) {
          (funct >= SmeshFunct::LoopWsBounds && funct <= SmeshFunct::LoopWsStridesDc);
 }
 
+// SPAD row ranges include the first row and exclude the end row.
+struct SpadRows {
+  std::uint64_t start;
+  std::uint64_t end;
+};
+
+SpadRows aRows(const LoopMatmulSlot& slot, std::uint32_t start) {
+  return {start, start + std::uint64_t{slot.max_i} * slot.max_k * kDim};
+}
+
+SpadRows bRows(const LoopMatmulSlot& slot, std::uint32_t end) {
+  const auto count = std::uint64_t{slot.max_k} * slot.max_j * kDim;
+  return {end > count ? end - count : 0, end};
+}
+
+bool rowsOverlap(SpadRows a, SpadRows b) {
+  return a.start < b.end && b.start < a.end;
+}
+
 } // namespace
 
 LoopMatmul::LoopMatmul(std::string /*name*/, IMPL_CTOR) {
@@ -276,6 +295,21 @@ void LoopMatmul::updateGeneratorInputs() {
   const auto& st   = state.loops[st_id];
   const auto half_spad = static_cast<std::uint32_t>(kSpRows / 2);
 
+  // Protect the older loop's A/B operands until all of its execute commands
+  // have been generated. The RS handles dependencies once those commands arrive.
+  const auto& older = state.loops[head];
+  const auto older_a_start = older.spad_only == 1 || older.a_ex_spad_id == 0 ?
+      older.a_addr_start : (older.a_ex_spad_id - 1) * half_spad;
+  const auto older_b_end = older.spad_only == 1 || older.b_ex_spad_id == 0 ?
+      older.b_addr_end : older.b_ex_spad_id * half_spad;
+  const auto older_a_rows = aRows(older, older_a_start);
+  const auto older_b_rows = bRows(older, older_b_end);
+  const auto ld_blocked = [&](std::uint8_t id, SpadRows rows) {
+    return state.is_resadd == 0 && id != head && older.configured == 1 &&
+           older.ex_completed == 0 &&
+           (rowsOverlap(rows, older_a_rows) || rowsOverlap(rows, older_b_rows));
+  };
+
   LoopMatmulLdAReq a_req{};
   a_req.max_k = state.is_resadd == 1 ? a.max_j : a.max_k;
   a_req.max_i = a.max_i;
@@ -289,7 +323,8 @@ void LoopMatmul::updateGeneratorInputs() {
   a_req.loop_id = a_id;
   a_req.is_resadd = state.is_resadd;
   ld_a_req_bits_ = a_req;
-  ld_a_req_val_ = bit(a.configured == 1 && a.lda_started == 0);
+  const bool a_blocked = a.a_dram_addr != 0 && ld_blocked(a_id, aRows(a, a_req.addr_start));
+  ld_a_req_val_ = bit(a.configured == 1 && a.lda_started == 0 && !a_blocked);
 
   LoopMatmulLdBReq b_req{};
   b_req.max_j = b.max_j;
@@ -304,7 +339,8 @@ void LoopMatmul::updateGeneratorInputs() {
   b_req.loop_id = b_id;
   b_req.is_resadd = state.is_resadd;
   ld_b_req_bits_ = b_req;
-  ld_b_req_val_ = bit(b.configured == 1 && b.ldb_started == 0);
+  const bool b_blocked = b.b_dram_addr != 0 && ld_blocked(b_id, bRows(b, b_req.addr_end));
+  ld_b_req_val_ = bit(b.configured == 1 && b.ldb_started == 0 && !b_blocked);
 
   LoopMatmulLdDReq d_req{};
   d_req.max_j = d.max_j;

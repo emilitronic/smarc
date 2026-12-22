@@ -21,6 +21,17 @@ add_executable(tb_loop_matmul_ld_ab_arb tb_loop_matmul_ld_ab_arb.cpp)
 add_executable(tb_loop_matmul_cmd_arb tb_loop_matmul_cmd_arb.cpp)
 add_executable(tb_loop_matmul_stream tb_loop_matmul_stream.cpp)
 add_executable(tb_loop_matmul_reuse tb_loop_matmul_reuse.cpp)
+add_executable(tb_loop_matmul_ld_blocked tb_loop_matmul_ld_blocked.cpp)
+target_link_libraries(tb_loop_matmul_ld_blocked PRIVATE smesh_model cascade -lz -ltermcap -lpthread)
+set_target_properties(tb_loop_matmul_ld_blocked PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/smesh"
+)
+foreach(placement shared separate cross_a cross_b reuse)
+  add_test(NAME smesh_unit_loop_matmul_ld_blocked_${placement}
+           COMMAND tb_loop_matmul_ld_blocked -test=${placement})
+  set_tests_properties(smesh_unit_loop_matmul_ld_blocked_${placement} PROPERTIES
+    LABELS "unit;loop_matmul" TIMEOUT 10)
+endforeach()
 
 target_link_libraries(tb_loop_matmul_config
   PRIVATE
