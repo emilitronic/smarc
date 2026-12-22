@@ -51,7 +51,7 @@ Driver::Driver(std::string /*name*/, IMPL_CTOR) {
 bool equal(const SmeshIssue& a, const SmeshIssue& b) {
   return a.cmd.funct == b.cmd.funct && a.cmd.rs1 == b.cmd.rs1 &&
          a.cmd.rs2 == b.cmd.rs2 && a.rs_tag == b.rs_tag &&
-         a.rs_tag_valid == b.rs_tag_valid;
+         a.rs_tag_valid == b.rs_tag_valid && a.mode == b.mode;
 }
 
 SmeshIssue command(SmeshFunct funct, unsigned tag) {
@@ -61,6 +61,13 @@ SmeshIssue command(SmeshFunct funct, unsigned tag) {
   value.cmd.rs1 = packLocal(0x12u + tag, MatrixShape{3, 4});
   value.cmd.rs2 = packLocal(0x24u + tag, MatrixShape{2, 3});
   value.rs_tag = tag;
+  // Distinct preload/compute modes must survive all four expanded commands.
+  value.mode.act = tag & 0xfu;
+  value.mode.wgt = (tag + 3u) & 0xfu;
+  value.mode.slot = (tag + 5u) & 0xfu;
+  value.mode.shared = bit(tag & 1u);
+  value.mode.act_fp6 = tag & 3u;
+  value.mode.wgt_fp6 = (tag + 1u) & 3u;
   return value;
 }
 

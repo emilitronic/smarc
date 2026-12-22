@@ -27,6 +27,10 @@ namespace smesh {
 #define SMESH_FIRST_LAYER_OPTIMIZATIONS 0
 #endif
 
+#ifndef SMESH_MX
+#define SMESH_MX 0
+#endif
+
 struct SmeshConfig {
   std::size_t dim = SMESH_DIM;
 
@@ -65,6 +69,13 @@ struct SmeshConfig {
   bool ex_write_to_spad = true;
   bool ex_write_to_acc  = true; // true: ExCtrl can write mesh o/p to accum
   std::size_t aligned_to = 1; // ExCtrl uses this to  size/expand write masks in writeback logic. 1=byte, 2=halfword, 4=word, 8=doubleword
+
+  // MX routing capabilities, matching Original's mxDefault when enabled.
+  // The corresponding arithmetic and storage are not implemented yet.
+  bool use_mx = SMESH_MX != 0;
+  bool e4m3_quad_throughput = false;
+  bool has_quant_lut = SMESH_MX != 0;
+  bool mx_fp6_direct = SMESH_MX != 0;
 };
 
 constexpr SmeshConfig kDefaultConfig{};

@@ -36,12 +36,28 @@ struct SmeshResp {
 // command wrapper after command ingress, before RS allocation
 using SmeshRsTag = std::uint16_t;
 
+// Per-command MX operand formats and codebook selection; zero in baseline commands.
+struct SmeshCmdMode {
+  u4 act = 0;      // {lut, fmt[1:0], alt}
+  u4 wgt = 0;      // {lut, fmt[1:0], alt}
+  bit shared = 0;  // shared accumulator layout
+  u4 slot = 0;     // weight codebook slot
+  u2 act_fp6 = 0;  // {direct, alt}
+  u2 wgt_fp6 = 0;  // {direct, alt}
+
+  bool operator==(const SmeshCmdMode& other) const {
+    return act == other.act && wgt == other.wgt && shared == other.shared &&
+           slot == other.slot && act_fp6 == other.act_fp6 && wgt_fp6 == other.wgt_fp6;
+  }
+};
+
 struct SmeshQueuedCmd {
   SmeshCmd cmd{};
   SmeshRsTag rs_tag   = 0;
   bit rs_tag_valid    = false;
   bit from_mmul_loop  = false;
   bit from_conv_loop  = false;
+  SmeshCmdMode mode{};
 };
 
 // ********** RS / CONTROLLER INTERFACE **********
@@ -51,6 +67,7 @@ struct SmeshIssue {
   SmeshCmd cmd{};
   bit rs_tag_valid = true; // for completed commands, some helper commands like TransposePreloadUnroller set this false
   SmeshRsTag rs_tag = 0;
+  SmeshCmdMode mode{};
 };
 
 // ********** LOAD CONTROLLER / DMA INTERFACE **********

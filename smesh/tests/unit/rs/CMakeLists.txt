@@ -47,3 +47,19 @@ set_tests_properties(smesh_unit_rs PROPERTIES
   LABELS "unit;rs"
   TIMEOUT 10
 )
+
+foreach(variant IN ITEMS default mx)
+  if(variant STREQUAL "default")
+    set(target tb_rs_cmd_mode)
+    set(model smesh_model)
+  else()
+    set(target tb_rs_cmd_mode_mx)
+    set(model smesh_model_mx)
+  endif()
+  add_executable(${target} tb_rs_cmd_mode.cpp)
+  target_link_libraries(${target} PRIVATE ${model})
+  set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/smesh")
+  add_test(NAME smesh_unit_rs_cmd_mode_${variant} COMMAND ${target})
+  set_tests_properties(smesh_unit_rs_cmd_mode_${variant} PROPERTIES
+    LABELS "unit;rs;${variant}" TIMEOUT 10)
+endforeach()

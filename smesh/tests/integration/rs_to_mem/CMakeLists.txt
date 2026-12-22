@@ -18,6 +18,33 @@ set_target_properties(tb_rs_to_mem_suite PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/smesh"
 )
 
+add_executable(tb_rs_to_mem_suite_mx
+  tb_rs_to_mem_suite.cpp
+  tb_rs_to_mem_harness.cpp
+  tb_rs_to_mem_test_cases.cpp
+)
+target_link_libraries(tb_rs_to_mem_suite_mx PRIVATE
+  smesh_model_mx smem_memory cascade -lz -ltermcap -lpthread)
+set_target_properties(tb_rs_to_mem_suite_mx PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/smesh")
+
+# Run every default-size scenario with MX metadata enabled.
+foreach(case IN ITEMS
+    probe_spad_stream probe_acc_narrow_stream probe_acc_full_stream
+    basic mul_pre concurrent_banks same_bank_serializes
+    loop_ws loop_ws_dma loop_conv_dma loop_ws_dma_i2 loop_ws_dma_k2
+    full_width_accum_load repeated_loads scaled_shrink_load accum_scale_store zero_writer
+    transpose_a transpose_a_same_bank transpose_b transpose_b_expanded
+    max_pool max_pool_padded max_pool_spad multiblock_spad_store multiblock_accum_store
+    loop_conv_kernel2 loop_conv_temporal3 loop_conv_temporal3_2x6 loop_conv_temporal3_padded
+    loop_conv_padding loop_conv_images shared_accum_read
+    loop_ws_shared_spad loop_ws_separate_spad loop_ws_store_only
+    loop_ws_dma_latency40 loop_ws_dma_k2_latency40 loop_conv_temporal3_latency40)
+  add_test(NAME smesh_rs_to_mem_mx_${case} COMMAND tb_rs_to_mem_suite_mx -test=${case})
+  set_tests_properties(smesh_rs_to_mem_mx_${case} PROPERTIES
+    LABELS "integration;rs_to_mem;mx" TIMEOUT 30)
+endforeach()
+
 add_executable(tb_rs_to_mem_suite_first_layer
   tb_rs_to_mem_suite.cpp
   tb_rs_to_mem_harness.cpp
@@ -146,7 +173,7 @@ endforeach()
 
 # Every size/feature variant uses the same test monitor and performance helper.
 foreach(runner tb_rs_to_mem_suite tb_rs_to_mem_suite_first_layer
-    tb_rs_to_mem_suite_dim8 tb_rs_to_mem_suite_beat4)
+    tb_rs_to_mem_suite_dim8 tb_rs_to_mem_suite_beat4 tb_rs_to_mem_suite_mx)
   target_sources(${runner} PRIVATE tb_rs_to_mem_monitor.cpp tb_rs_to_mem_perf.cpp)
   target_link_libraries(${runner} PRIVATE smesh_test_perf)
 endforeach()

@@ -145,6 +145,13 @@ if(BUILD_TESTING)
   target_compile_definitions(smesh_model_beat4 PUBLIC SMESH_MEM_BEAT_BYTES=4)
   target_link_libraries(smesh_model_beat4 PUBLIC cascade)
 
+  add_library(smesh_model_mx ${SMESH_MODEL_SOURCES})
+  target_include_directories(smesh_model_mx PUBLIC
+    $<TARGET_PROPERTY:smesh_model,INTERFACE_INCLUDE_DIRECTORIES>
+    include/mx)
+  target_compile_definitions(smesh_model_mx PUBLIC SMESH_MX=1)
+  target_link_libraries(smesh_model_mx PUBLIC cascade)
+
   add_library(smesh_model_first_layer ${SMESH_MODEL_SOURCES})
   target_include_directories(smesh_model_first_layer PUBLIC
     $<TARGET_PROPERTY:smesh_model,INTERFACE_INCLUDE_DIRECTORIES>)

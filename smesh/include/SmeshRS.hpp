@@ -98,6 +98,7 @@ struct SmeshRsEntry {
   SmeshRsTag rs_tag = 0; // smesh v0 command-completion tag
   bit from_mmul_loop = false;
   bit from_conv_loop = false;
+  SmeshCmdMode mode{};
 
   std::uint32_t deps_ld = 0; // bit 0 represents the current load entry
   std::uint32_t deps_ex = 0; // bit 0 represents the current execute entry
@@ -189,7 +190,7 @@ public:
   bool canAccept(const SmeshCmd& cmd) const;
   bool allocate(const SmeshCmd& cmd); // accept new cmd into RS slot
   bool allocate(const SmeshCmd& cmd, SmeshRsTag* rs_tag_out, bit from_mmul_loop = false,
-                bit from_conv_loop = false);
+                bit from_conv_loop = false, const SmeshCmdMode& mode = {});
   void updateAlloc();
 
   // ********** ENTRY ACCESS **********

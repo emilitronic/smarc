@@ -348,7 +348,8 @@ bool SmeshRS::allocate(const SmeshCmd& cmd) { // convenience wrapper for allocat
   return allocate(cmd, nullptr);
 }
 // places new command into appropriate RS entry and fills its operands and dependencies
-bool SmeshRS::allocate(const SmeshCmd& cmd, SmeshRsTag* rs_tag_out, bit from_mmul_loop, bit from_conv_loop) {
+bool SmeshRS::allocate(const SmeshCmd& cmd, SmeshRsTag* rs_tag_out, bit from_mmul_loop,
+                       bit from_conv_loop, const SmeshCmdMode& mode) {
   if (!canAccept(cmd)) {
     return false;
   }
@@ -398,6 +399,7 @@ bool SmeshRS::allocate(const SmeshCmd& cmd, SmeshRsTag* rs_tag_out, bit from_mmu
   new_entry.rs_tag            = next_rs_tag_++;
   new_entry.from_mmul_loop    = from_mmul_loop;
   new_entry.from_conv_loop    = from_conv_loop;
+  new_entry.mode              = mode;
   new_entry.allocated_at      = instructions_allocated_++;
 
   fillOperands(new_entry, config_state_);
@@ -423,7 +425,7 @@ void SmeshRS::updateAlloc() {
   }
 
   alloc_in.pop();
-  allocate(queued.cmd, nullptr, queued.from_mmul_loop, queued.from_conv_loop);
+  allocate(queued.cmd, nullptr, queued.from_mmul_loop, queued.from_conv_loop, queued.mode);
 }
 
 // ********** ENTRY ACCESS **********
@@ -517,6 +519,7 @@ void SmeshRS::updateIssueLoad() {
   issue.cmd = entry->cmd;       // pack in cmd
   issue.rs_tag_valid = true;
   issue.rs_tag = entry->rs_tag; // pack in rs_tag
+  issue.mode = entry->mode;
   issue_ld_bits = issue;
   if (issue_ld_rdy == 1) {
     if (entry->complete_on_issue) {
@@ -543,6 +546,7 @@ void SmeshRS::updateIssueExecute() {
   issue.cmd = entry->cmd;
   issue.rs_tag_valid = true;
   issue.rs_tag = entry->rs_tag;
+  issue.mode = entry->mode;
   issue_ex_bits = issue;
   if (issue_ex_rdy == 1) {
     markIssued(entry->rs_tag);
@@ -564,6 +568,7 @@ void SmeshRS::updateIssueStore() {
   issue.cmd = entry->cmd;
   issue.rs_tag_valid = true;
   issue.rs_tag = entry->rs_tag;
+  issue.mode = entry->mode;
   issue_st_bits = issue;
   if (issue_st_rdy == 1) {
     if (entry->complete_on_issue) {
