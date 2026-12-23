@@ -11,6 +11,7 @@ Command-path queue components.
 #include <cascade/Cascade.hpp>
 
 #include "SmeshPorts.hpp"
+#include "SmeshVariant.hpp"
 
 namespace smesh {
 
@@ -37,6 +38,7 @@ class SmeshLoopCmdAdapter : public Component {
 
  public:
   SmeshLoopCmdAdapter(std::string name, COMPONENT_CTOR);
+  ~SmeshLoopCmdAdapter();
 
   Clock(clk);
   FifoInput(SmeshCmd, cmd_in);
@@ -44,8 +46,13 @@ class SmeshLoopCmdAdapter : public Component {
   Output(SmeshQueuedCmd, cmd_bits);
   Input(bit, cmd_rdy);
 
-  void update();
+  void updateHead();
+  void updateTaggedCommand();
   void reset();
+
+ private:
+  variant::CmdModeTagger* mode_tagger_ = nullptr;
+  Output(SmeshCmd, head_bits_);
 };
 
 class SmeshUnrolledCmdQueue : public Component {

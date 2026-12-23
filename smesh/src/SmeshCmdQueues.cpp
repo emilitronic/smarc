@@ -31,20 +31,42 @@ void SmeshCmdQueue::updateAccept() {
 }
 
 SmeshLoopCmdAdapter::SmeshLoopCmdAdapter(std::string /*name*/, IMPL_CTOR) {
-  UPDATE(update).reads(cmd_in, cmd_rdy).writes(cmd_val, cmd_bits);
+  mode_tagger_ = new variant::CmdModeTagger("CmdModeTagger");
+  mode_tagger_->clk      << clk;
+  mode_tagger_->cmd_val  << cmd_val;
+  mode_tagger_->cmd_bits << head_bits_;
+  mode_tagger_->cmd_rdy  << cmd_rdy;
+
+  UPDATE(updateHead).reads(cmd_in, cmd_rdy).writes(cmd_val, head_bits_);
+  UPDATE(updateTaggedCommand).reads(cmd_val, head_bits_, mode_tagger_->mode).writes(cmd_bits);
 }
 
-void SmeshLoopCmdAdapter::update() {
+SmeshLoopCmdAdapter::~SmeshLoopCmdAdapter() {
+  delete mode_tagger_;
+}
+
+void SmeshLoopCmdAdapter::updateHead() {
   cmd_val = bit(!cmd_in.empty());
-  cmd_bits = SmeshQueuedCmd{};
+  head_bits_ = SmeshCmd{};
   if (cmd_in.empty()) return;
 
-  cmd_bits = SmeshQueuedCmd{cmd_in.peek()};
+  head_bits_ = cmd_in.peek();
   if (cmd_rdy == 1) cmd_in.pop();
+}
+
+// Attach the mode to the FIFO head before forwarding it to the loop unrollers.
+void SmeshLoopCmdAdapter::updateTaggedCommand() {
+  SmeshQueuedCmd packet{};
+  if (cmd_val == 1) {
+    packet.cmd = *head_bits_;
+    packet.mode = *mode_tagger_->mode;
+  }
+  cmd_bits = packet;
 }
 
 void SmeshLoopCmdAdapter::reset() {
   cmd_val.reset(0);
+  head_bits_.reset(SmeshCmd{});
   cmd_bits.reset(SmeshQueuedCmd{});
 }
 

@@ -85,6 +85,7 @@ add_library(smesh_model
   src/accum_response/NormScale.cpp
   src/accum_response/NormStats.cpp
   src/SmeshCmdQueues.cpp
+  src/CmdModeTagger.cpp
   src/legacy/SmeshDevice.cpp
   src/SmeshRS.cpp
   src/Smesh.cpp
@@ -146,6 +147,7 @@ if(BUILD_TESTING)
   target_link_libraries(smesh_model_beat4 PUBLIC cascade)
 
   add_library(smesh_model_mx ${SMESH_MODEL_SOURCES})
+  target_sources(smesh_model_mx PRIVATE src/mx/MxCmdModeTagger.cpp)
   target_include_directories(smesh_model_mx PUBLIC
     $<TARGET_PROPERTY:smesh_model,INTERFACE_INCLUDE_DIRECTORIES>
     include/mx)

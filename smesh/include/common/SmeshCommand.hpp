@@ -96,6 +96,8 @@ constexpr std::uint32_t kConfigExecuteSetOnlyStridesBit =  7;
 constexpr std::uint32_t kConfigExecuteATransposeBit     =  8;
 constexpr std::uint32_t kConfigExecuteBTransposeBit     =  9;
 constexpr std::uint32_t kConfigExecuteAStrideShift      = 16;
+// MX reserves rs1[31] for the weight alternate-format selector.
+constexpr std::uint32_t kConfigExecuteAStrideMask = kDefaultConfig.use_mx ? 0x7fffu : 0xffffu;
 constexpr std::uint32_t kConfigExecuteAccScaleShift     = 32;
 constexpr std::uint32_t kConfigExecuteCStrideShift      =  0;
 constexpr std::uint32_t kConfigExecuteRelu6ShiftShift   = 16;
@@ -138,7 +140,7 @@ inline std::uint64_t packConfigExRs1(std::uint32_t a_stride,
          (static_cast<std::uint64_t>(set_only_strides) << kConfigExecuteSetOnlyStridesBit) |
          (static_cast<std::uint64_t>(a_transpose) << kConfigExecuteATransposeBit) |
          (static_cast<std::uint64_t>(b_transpose) << kConfigExecuteBTransposeBit) |
-         (static_cast<std::uint64_t>(a_stride & 0xffffu) << kConfigExecuteAStrideShift) |
+         (static_cast<std::uint64_t>(a_stride & kConfigExecuteAStrideMask) << kConfigExecuteAStrideShift) |
          (static_cast<std::uint64_t>(acc_scale) << kConfigExecuteAccScaleShift);
 }
 // Build 64-bit rs2 operand for CONFIG_EX
@@ -161,9 +163,9 @@ inline std::uint32_t unpackConfigExActivation(std::uint64_t rs1) {
 inline bool unpackConfigExSetOnlyStrides(std::uint64_t rs1) {
   return ((rs1 >> kConfigExecuteSetOnlyStridesBit) & 0x1u) != 0;
 }
-// Extracts CONFIG_EX rs1[31:16], the A-address stride
+// Extracts CONFIG_EX A-address stride: rs1[30:16] in MX, [31:16] otherwise.
 inline std::uint32_t unpackConfigExAStride(std::uint64_t rs1) {
-  return static_cast<std::uint32_t>((rs1 >> kConfigExecuteAStrideShift) & 0xffffu);
+  return static_cast<std::uint32_t>((rs1 >> kConfigExecuteAStrideShift) & kConfigExecuteAStrideMask);
 }
 // Extracts CONFIG_EX rs1[8], the A transpose flag
 inline bool unpackConfigExATranspose(std::uint64_t rs1) {
