@@ -31,7 +31,7 @@ ExCtrlState2::ExCtrlState2(std::string /*name*/, IMPL_CTOR) {
   perform_single_preload_Q_ <= perform_single_preload_D_;
   perform_mul_pre_Q_        <= perform_mul_pre_D_;
   perform_single_mul_Q_     <= perform_single_mul_D_;
-  in_prop_flush_Q_          <= in_prop_flush_D_;
+  in_prop_flush             <= in_prop_flush_D_;
 
   // .reads() & .writes() should guide Cascade's dependency graph to execute our updates
   // in the ricth order, updateCmdAcceptanceAndOutputs() first, then updateState() second.
@@ -44,7 +44,7 @@ ExCtrlState2::ExCtrlState2(std::string /*name*/, IMPL_CTOR) {
       .reads(current_dataflow)
       .reads(perform_single_preload_Q_, perform_mul_pre_Q_, perform_single_mul_Q_)
       .reads(a_should_be_fed_into_transposer, b_should_be_fed_into_transposer)
-      .reads(in_prop_flush_Q_, in_prop)
+      .reads(in_prop_flush, in_prop)
       .writes(accepting_config_, accepting_single_preload_, accepting_mul_pre_,
               accepting_single_mul_, starting_flush_)
       .writes(performing_single_preload, performing_mul_pre, performing_single_mul)
@@ -134,7 +134,7 @@ void ExCtrlState2::updateCmdAcceptanceAndOutputs() {
   computing = bit(active_single_preload || accepting_single_preload ||
                   active_mul_pre || accepting_mul_pre || 
                   active_single_mul || accepting_single_mul);
-  prop = performing_single_preload == 1 ? *in_prop_flush_Q_ : *in_prop;
+  prop = performing_single_preload == 1 ? *in_prop_flush : *in_prop;
 }
 
 // Update register D values and emit command/completion events from the decision.

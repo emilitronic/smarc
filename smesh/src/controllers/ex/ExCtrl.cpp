@@ -90,7 +90,7 @@ ExCtrl::ExCtrl(std::string /*name*/, bool transpose_preload_unroll, IMPL_CTOR) {
   rowpad_d_unpadded_cols << cmd_rowpad_->d_unpadded_cols;
   mesher_req_val         << mesh_cntl_deq_ctrl_->mesh_cntl_req_val;
   mesher_req_rdy         << mesher_->req_rdy;
-  mesher_req_bits        << mesh_cntl_queue_->mesh_req_bits;
+  mesher_req_bits        << mesh_req_bits_;
   mesher_a_val           << mesh_in_sel_pad_->mesh_a_val;
   mesher_a_rdy           << mesher_->a_rdy;
   mesher_a_bits          << mesh_in_sel_pad_->mesh_a;
@@ -340,10 +340,10 @@ ExCtrl::ExCtrl(std::string /*name*/, bool transpose_preload_unroll, IMPL_CTOR) {
 
   // Mesh-control request path: MQ supplies the request payload and the
   // dequeue controller supplies its valid signal.
-  mesher_->req_bits << mesh_cntl_queue_->mesh_req_bits;
+  mesher_->req_bits << mesh_req_bits_;
   mesher_->req_val  << mesh_cntl_deq_ctrl_->mesh_cntl_req_val;
   mesh_cntl_deq_ctrl_->mesh_req_rdy << mesher_->req_rdy;
-  cmd_state_->mesh_req_fire << mesh_cntl_deq_ctrl_->mesh_req_fire;
+  cmd_state_->mesh_req_fire << mesh_cntl_deq_ctrl_->mesh_flush_fire;
 
   // A/B/D mesh-input path and its backpressure.
   mesher_->a_bits << mesh_in_sel_pad_->mesh_a;
@@ -407,6 +407,10 @@ ExCtrl::ExCtrl(std::string /*name*/, bool transpose_preload_unroll, IMPL_CTOR) {
               spad_read_req_bits,
               accum_read_req_val,
               accum_read_req_bits);
+  UPDATE(updateMeshRequest)
+      .reads(mesh_cntl_queue_->cntl_val, mesh_cntl_queue_->mesh_req_bits,
+             cmd_state_->control_state, cmd_state_->current_dataflow, cmd_state_->in_prop_flush)
+      .writes(mesh_req_bits_);
   UPDATE(updateDecoderInputs).writes(decoder_ex_read_from_acc_,
                                      decoder_ex_write_to_spad_,
                                      writeback_ex_write_to_acc_,
@@ -463,6 +467,22 @@ void ExCtrl::updateReadPorts() {
     accum_read_req_val[bank]  = rd_req_->accum_read_req_val[bank];
     accum_read_req_bits[bank] = req;
   }
+}
+
+// Once queued row inputs have drained, advance the mesh for one block
+// without creating a new result destination or requiring operand reads.
+void ExCtrl::updateMeshRequest() {
+  auto req = *mesh_cntl_queue_->mesh_req_bits;
+  if (cmd_state_->control_state == static_cast<unsigned>(ExCtrlFsmState::Flush) &&
+      mesh_cntl_queue_->cntl_val == 0) {
+    req = ExCtrlMeshReq{};
+    req.pe_control.dataflow = cmd_state_->current_dataflow;
+    req.pe_control.propagate = cmd_state_->in_prop_flush;
+    req.total_rows = kDim;
+    req.tag.addr = makeLocalAddr(0xffffffffu);
+    req.flush = 1;
+  }
+  mesh_req_bits_ = req;
 }
 
 void ExCtrl::updateDecoderInputs() {

@@ -58,6 +58,7 @@ class ExCtrlState2 : public Component {
   Output(bit, performing_mul_pre);
   Output(bit, performing_single_mul);
   Output(bit, prop);
+  Output(bit, in_prop_flush); // propagate control saved for a mesh flush
 
   Output(u8,  control_state);
   Output(bit, computing);
@@ -129,7 +130,6 @@ class ExCtrlState2 : public Component {
   Output(bit,   perform_single_mul_Q_);
   Register(bit, perform_single_mul_D_);
 
-  Output(bit,   in_prop_flush_Q_);
   Register(bit, in_prop_flush_D_);
 };
 

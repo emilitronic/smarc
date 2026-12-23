@@ -17,7 +17,7 @@ ExCtrlMeshCntlDeqCtrl::ExCtrlMeshCntlDeqCtrl(std::string /*name*/, IMPL_CTOR) {
       .reads(mesh_d_rdy, operands_accepted,
              mesh_req_rdy)
       .writes(mesh_cntl_deq_rdy, mesh_cntl_deq_fire,
-              mesh_cntl_req_val, mesh_req_fire);
+              mesh_cntl_req_val, mesh_req_fire, mesh_flush_fire);
 }
 
 void ExCtrlMeshCntlDeqCtrl::update() {
@@ -59,6 +59,8 @@ void ExCtrlMeshCntlDeqCtrl::update() {
 
   mesh_cntl_req_val = next_mesh_cntl_req_val;
   mesh_req_fire = bit(next_mesh_cntl_req_val == 1 && mesh_req_rdy == 1);
+  mesh_flush_fire = bit(next_mesh_cntl_req_val == 1 && mesh_req_rdy == 1 &&
+                        cntl_val == 0 && control_state == static_cast<unsigned>(ExCtrlFsmState::Flush));
 }
 
 } // namespace smesh

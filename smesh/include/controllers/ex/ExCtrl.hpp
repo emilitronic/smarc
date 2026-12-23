@@ -111,6 +111,7 @@ class ExCtrl : public Component {
   OutputArray(AccumBankWriteReq, accum_write_bits, kAccBanks);
 
   void updateReadPorts();
+  void updateMeshRequest();
   void updateDecoderInputs();
   void reset();
 
@@ -143,6 +144,7 @@ class ExCtrl : public Component {
   Output(bit, im2col_en_);
   Output(bit, im2colling_);
   Output(bit, cntl_rdy_);
+  Output(ExCtrlMeshReq, mesh_req_bits_);
   Output(u32, row_addr_block_size_);
 };
 
