@@ -21,6 +21,7 @@ ExCtrl::ExCtrl(std::string /*name*/, bool transpose_preload_unroll, IMPL_CTOR) {
   tag_select_      = new ExCtrlMeshTagSelect("ExCtrlMeshTagSelect");
   read_prio_       = new ExCtrlReadPriority("ExCtrlReadPriority");
   rd_req_          = new ExCtrlReadReqLogic("ExCtrlReadReqLogic");
+  read_tag_        = new variant::ReadTagGen("ReadTag");
   feed_signals_    = new ExCtrlFeedSignals("ExCtrlFeedSignals");
   mesh_cntl_pack_  = new ExCtrlMeshCntlPack("ExCtrlMeshCntlPack");
   mesh_cntl_queue_ = new ExCtrlMeshCntlQueue("MQ");
@@ -42,6 +43,7 @@ ExCtrl::ExCtrl(std::string /*name*/, bool transpose_preload_unroll, IMPL_CTOR) {
   tag_select_->clk         << clk;
   read_prio_->clk          << clk;
   rd_req_->clk             << clk;
+  read_tag_->clk           << clk;
   feed_signals_->clk       << clk;
   mesh_cntl_pack_->clk     << clk;
   mesh_cntl_queue_->clk    << clk;
@@ -238,8 +240,13 @@ ExCtrl::ExCtrl(std::string /*name*/, bool transpose_preload_unroll, IMPL_CTOR) {
   rd_req_->activation             << cmd_state_->activation;
   rd_req_->im2col_wire            << im2col_wire_;
   rd_req_->im2col_en              << im2col_en_;
+  read_tag_->head0_bits          << cmd_queue_->head_bits[0];
+  read_tag_->head1_bits          << cmd_queue_->head_bits[1];
+  read_tag_->performing_mul_pre  << cmd_state_->performing_mul_pre;
   for (std::size_t bank = 0; bank < kSpBanks; ++bank) {
     rd_req_->spad_read_req_rdy[bank] << spad_read_req_rdy[bank];
+    read_tag_->read_val[bank]        << rd_req_->spad_read_req_val[bank];
+    read_tag_->read_operand[bank]    << rd_req_->spad_read_req_operand[bank];
   }
   for (std::size_t bank = 0; bank < kAccBanks; ++bank) {
     rd_req_->accum_read_req_rdy[bank] << accum_read_req_rdy[bank];
@@ -385,6 +392,7 @@ ExCtrl::ExCtrl(std::string /*name*/, bool transpose_preload_unroll, IMPL_CTOR) {
       .reads(rd_req_->spad_read_req_val,
              rd_req_->spad_read_req_addr,
              rd_req_->spad_read_req_from_dma)
+      .reads(read_tag_->tag)
       .reads(rd_req_->accum_read_req_val,
              rd_req_->accum_read_req_addr,
              rd_req_->accum_read_req_scale,
@@ -416,6 +424,7 @@ ExCtrl::~ExCtrl() {
   delete mesh_cntl_queue_;
   delete mesh_cntl_pack_;
   delete feed_signals_;
+  delete read_tag_;
   delete rd_req_;
   delete read_prio_;
   delete tag_select_;
@@ -435,7 +444,7 @@ void ExCtrl::updateReadPorts() {
     SpadBankReadReq req{};
     req.addr                 = rd_req_->spad_read_req_addr[bank];
     req.from_dma             = rd_req_->spad_read_req_from_dma[bank];
-    req.tag                  = SpadReadTag{};
+    req.tag                  = *read_tag_->tag[bank];
     spad_read_req_val[bank]  = rd_req_->spad_read_req_val[bank];
     spad_read_req_bits[bank] = req;
   }

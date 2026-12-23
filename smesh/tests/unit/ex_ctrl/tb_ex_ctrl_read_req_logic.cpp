@@ -14,7 +14,7 @@
 
 namespace {
 
-constexpr int kCaseCount = 14;
+constexpr int kCaseCount = 15;
 
 struct ReadReqCase {
   const char* name = "";
@@ -179,6 +179,16 @@ ReadReqCase readReqCase(int index) {
       break;
     }
 
+    case 14:
+      test.name = "three SPAD operands";
+      test.d_from_acc = 0;
+      test.d_sp_bank = 2;
+      test.d_addr = smesh::makeSpAddr(2 * smesh::kSpBankRows + 2);
+      test.expected_accum_val.fill(0);
+      test.expected_spad_val[2] = 1;
+      test.expected_spad_addr[2] = 2;
+      break;
+
     default:
       test.name = "invalid case";
       clearExpectedRequests(test);
@@ -254,6 +264,7 @@ class ReadReqLogicMonitor : public Component {
   InputArray(bit, spad_read_req_val, smesh::kSpBanks);
   InputArray(u32, spad_read_req_addr, smesh::kSpBanks);
   InputArray(bit, spad_read_req_from_dma, smesh::kSpBanks);
+  InputArray(u2, spad_read_req_operand, smesh::kSpBanks);
   InputArray(bit, accum_read_req_val, smesh::kAccBanks);
   InputArray(u32, accum_read_req_addr, smesh::kAccBanks);
   InputArray(u32, accum_read_req_scale, smesh::kAccBanks);
@@ -403,6 +414,7 @@ ReadReqLogicMonitor::ReadReqLogicMonitor(std::string /*name*/, IMPL_CTOR) {
              spad_read_req_val,
              spad_read_req_addr,
              spad_read_req_from_dma)
+      .reads(spad_read_req_operand)
       .reads(accum_read_req_val,
              accum_read_req_addr,
              accum_read_req_scale,
@@ -436,6 +448,9 @@ void ReadReqLogicMonitor::update() {
     case_passed = case_passed && spad_read_req_from_dma[bank] == 0;
     if (expected_valid) {
       case_passed = case_passed && spad_read_req_addr[bank] == test.expected_spad_addr[bank];
+      const auto operand = bank == test.a_sp_bank ? smesh::ExReadOperand::A :
+                           bank == test.b_sp_bank ? smesh::ExReadOperand::B : smesh::ExReadOperand::D;
+      case_passed = case_passed && spad_read_req_operand[bank] == static_cast<unsigned>(operand);
     }
   }
 
@@ -554,6 +569,7 @@ int main(int argc, char* argv[]) {
     monitor.spad_read_req_val[bank] << logic.spad_read_req_val[bank];
     monitor.spad_read_req_addr[bank] << logic.spad_read_req_addr[bank];
     monitor.spad_read_req_from_dma[bank] << logic.spad_read_req_from_dma[bank];
+    monitor.spad_read_req_operand[bank] << logic.spad_read_req_operand[bank];
   }
   for (std::size_t bank = 0; bank < smesh::kAccBanks; ++bank) {
     logic.accum_read_req_rdy[bank] << driver.accum_read_req_rdy[bank];

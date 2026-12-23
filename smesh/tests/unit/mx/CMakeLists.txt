@@ -13,3 +13,9 @@ foreach(variant IN ITEMS default mx)
   set_tests_properties(smesh_unit_cmd_mode_tagger_${variant} PROPERTIES
     LABELS "unit;${variant}" TIMEOUT 10)
 endforeach()
+
+add_executable(tb_mx_read_tag tb_mx_read_tag.cpp)
+target_link_libraries(tb_mx_read_tag PRIVATE smesh_model_mx)
+set_target_properties(tb_mx_read_tag PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/smesh")
+add_test(NAME smesh_unit_mx_read_tag COMMAND tb_mx_read_tag)
+set_tests_properties(smesh_unit_mx_read_tag PROPERTIES LABELS "unit;mx;ex_ctrl" TIMEOUT 10)

@@ -10,16 +10,20 @@
 
 #if SMESH_MX
 #include "MxCmdModeTagger.hpp"
+#include "MxReadTag.hpp"
 #else
 #include "CmdModeTagger.hpp"
+#include "ExCtrlReadTag.hpp"
 #endif
 
 namespace smesh::variant {
 
 #if SMESH_MX
 using CmdModeTagger = MxCmdModeTagger;
+using ReadTagGen = MxReadTag;
 #else
 using CmdModeTagger = smesh::CmdModeTagger;
+using ReadTagGen = ExCtrlReadTag;
 #endif
 
 } // namespace smesh::variant

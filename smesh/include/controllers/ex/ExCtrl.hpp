@@ -28,6 +28,7 @@ Structural shell for the smesh execute controller.
 #include "Mesher.hpp"
 #include "SmeshPorts.hpp"
 #include "SmeshTypes.hpp"
+#include "SmeshVariant.hpp"
 #include "TransposePreloadUnroller.hpp"
 
 namespace smesh {
@@ -126,6 +127,7 @@ class ExCtrl : public Component {
   ExCtrlMeshTagSelect* tag_select_ = nullptr;
   ExCtrlReadPriority* read_prio_ = nullptr;
   ExCtrlReadReqLogic* rd_req_ = nullptr;
+  variant::ReadTagGen* read_tag_ = nullptr;
   ExCtrlFeedSignals* feed_signals_ = nullptr;
   ExCtrlMeshCntlPack* mesh_cntl_pack_ = nullptr;
   ExCtrlMeshCntlQueue* mesh_cntl_queue_ = nullptr;

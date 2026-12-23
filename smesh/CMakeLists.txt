@@ -30,6 +30,7 @@ add_library(smesh_model
   src/controllers/ex/TransposePreloadUnroller.cpp
   src/controllers/ex/ExCtrlReadPriority.cpp
   src/controllers/ex/ExCtrlReadReqLogic.cpp
+  src/controllers/ex/ExCtrlReadTag.cpp
   src/controllers/ex/ExCtrlRowFeedState.cpp
   src/controllers/ex/ExCtrlRowAddr.cpp
   src/controllers/ex/ExCtrlRowPad.cpp
@@ -147,7 +148,7 @@ if(BUILD_TESTING)
   target_link_libraries(smesh_model_beat4 PUBLIC cascade)
 
   add_library(smesh_model_mx ${SMESH_MODEL_SOURCES})
-  target_sources(smesh_model_mx PRIVATE src/mx/MxCmdModeTagger.cpp)
+  target_sources(smesh_model_mx PRIVATE src/mx/MxCmdModeTagger.cpp src/mx/MxReadTag.cpp)
   target_include_directories(smesh_model_mx PUBLIC
     $<TARGET_PROPERTY:smesh_model,INTERFACE_INCLUDE_DIRECTORIES>
     include/mx)

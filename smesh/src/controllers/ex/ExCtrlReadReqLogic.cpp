@@ -35,6 +35,7 @@ ExCtrlReadReqLogic::ExCtrlReadReqLogic(std::string /*name*/, IMPL_CTOR) {
       .writes(spad_read_req_val,
               spad_read_req_addr,
               spad_read_req_from_dma,
+              spad_read_req_operand,
               accum_read_req_val,
               accum_read_req_addr)
       .writes(
@@ -90,6 +91,9 @@ void ExCtrlReadReqLogic::updateRequests() {
     spad_read_req_val[bank]      = bit((read_a || read_b || read_d) && cntl_rdy != 0);
     spad_read_req_addr[bank]     = selected_addr.sp_row();
     spad_read_req_from_dma[bank] = 0;
+    const auto operand = read_b ? ExReadOperand::B : read_d ? ExReadOperand::D :
+                         read_a ? ExReadOperand::A : ExReadOperand::None;
+    spad_read_req_operand[bank] = static_cast<unsigned>(operand);
   }
 
   // *** ACCUMULATOR READ REQUESTS ***

@@ -20,6 +20,8 @@ There are two main output types:
 
 namespace smesh {
 
+enum class ExReadOperand : std::uint8_t { None, A, B, D };
+
 class ExCtrlReadReqLogic : public Component {
   DECLARE_COMPONENT(ExCtrlReadReqLogic);
 
@@ -66,6 +68,7 @@ class ExCtrlReadReqLogic : public Component {
   OutputArray(bit, spad_read_req_val,  kSpBanks);
   OutputArray(u32, spad_read_req_addr, kSpBanks); // row within selected scratchpad bank
   OutputArray(bit, spad_read_req_from_dma, kSpBanks);
+  OutputArray(u2, spad_read_req_operand, kSpBanks); // selected A/B/D operand
   OutputArray(bit, accum_read_req_val, kAccBanks);
   OutputArray(u32, accum_read_req_addr, kAccBanks); // row within selected accumulator bank
   OutputArray(u32, accum_read_req_scale, kAccBanks);
