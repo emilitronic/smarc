@@ -103,6 +103,12 @@ struct ReadTagMonitor {
 int main() {
   using namespace smesh;
   using namespace smesh::tb;
+  // Literal expected tags are independent of the implementation's packing logic.
+  const FormatCase cases[] = {
+      {"mode_zero", 0, 0x008, 0x008},
+      {"projected", (1ull << 6) | (1ull << 5) | (1ull << 12) | (1ull << 31), 0x00c, 0x01c},
+      {"direct_fp6", (1ull << 6) | (1ull << 10) | (1ull << 31), 0xc08, 0x008},
+  };
   const FormatCase baseline{"baseline_reconfig", 0, 0, 0};
   auto test = makeMulPreCase();
   const auto original_program = test.program;
@@ -115,12 +121,15 @@ int main() {
   Sim::init();
 
   bool ok = true;
-  {
-    const auto& first = baseline;
-    const auto& second = baseline;
+  std::uint64_t reference_cycles = 0;
+  for (unsigned trial = kDefaultConfig.use_mx ? 0 : 4; trial < 5; ++trial) {
+    const bool changing = trial >= 3;
+    const auto& first = !kDefaultConfig.use_mx ? baseline : cases[trial == 3 ? 1 : trial == 4 ? 0 : trial];
+    const auto& second = !kDefaultConfig.use_mx ? baseline : cases[trial == 3 ? 2 : trial == 4 ? 0 : trial];
     test.program = original_program;
+    test.expected_completion_tags = {0, 1, 2, 3, 4};
     test.program[0].rs1 = config_rs1 | first.config_bits;
-    {
+    if (changing) {
       // CONFIG_EX, PRELOAD, COMPUTE, CONFIG_EX, PRELOAD, COMPUTE.
       auto config = original_program[0];
       config.rs1 = config_rs1 | second.config_bits;
@@ -149,7 +158,7 @@ int main() {
                    ex.mesher_req_bits->tag.rs_tag_valid == 0;
       }
       if (before < kDim && tags.requests[0] == kDim) first_compute_last_read = cycle;
-      if (second_config_cycle < 0) {
+      if (changing && second_config_cycle < 0) {
         // RS allocation proves that the second CONFIG_EX has already passed
         // the front-end tagger, regardless of when ExCtrl executes it.
         for (std::size_t slot = 0; slot < kRsExecuteEntries; ++slot) {
@@ -166,21 +175,27 @@ int main() {
       if (drain >= test.drain_cycles) break;
     }
     const auto cycles = performance.counters().value(SmeshPerfEvent::ExecutionCycles);
+    if (reference_cycles == 0) reference_cycles = cycles;
     const bool mode_change_exercised = second_config_cycle >= 0 &&
                                        second_config_cycle < first_compute_last_read;
     const bool passed = tags.complete() && harness.activityComplete() &&
                         harness.passed(monitor) && cycles != 0 &&
-                        mode_change_exercised && flushes > 0;
+                        (changing ? mode_change_exercised && flushes > 0 :
+                                    cycles == reference_cycles && flushes == 0);
     std::printf("[EX_RECONFIG_TAGS] %s %s act=0x%03x->0x%03x wgt=0x%03x->0x%03x cycles=%llu responses=[%u,%u,%u,%u]\n",
-                passed ? "PASS" : "FAIL", baseline.name,
+                passed ? "PASS" : "FAIL", !kDefaultConfig.use_mx ? baseline.name :
+                    trial == 4 ? "zero_mode_reconfig" : changing ? "mode_change" : first.name,
                 first.act_tag, second.act_tag, first.wgt_tag, second.wgt_tag,
                 static_cast<unsigned long long>(cycles), tags.responses[0], tags.responses[1],
                 tags.responses[2], tags.responses[3]);
-    std::printf("  second_config_alloc_cycle=%d first_compute_last_read_cycle=%d flushes=%u\n",
+    if (changing)
+      std::printf("  second_config_alloc_cycle=%d first_compute_last_read_cycle=%d flushes=%u\n",
                   second_config_cycle, first_compute_last_read, flushes);
     if (!passed) harness.report(monitor);
     ok &= passed;
   }
+
+  if (kDefaultConfig.use_mx) return ok ? 0 : 1;
 
   // OS arithmetic is not implemented. Exercise only the accepted flush
   // control packet after an OS preload with a real C destination.

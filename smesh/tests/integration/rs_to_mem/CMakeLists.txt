@@ -39,6 +39,17 @@ add_test(NAME smesh_rs_to_mem_ex_reconfig COMMAND tb_ex_reconfig_integration)
 set_tests_properties(smesh_rs_to_mem_ex_reconfig PROPERTIES
   LABELS "integration;rs_to_mem;ex_ctrl" TIMEOUT 30)
 
+add_executable(tb_mx_tag_integration tb_ex_reconfig_tags.cpp
+  tb_rs_to_mem_harness.cpp tb_rs_to_mem_test_cases.cpp
+  tb_rs_to_mem_monitor.cpp tb_rs_to_mem_perf.cpp)
+target_link_libraries(tb_mx_tag_integration PRIVATE
+  smesh_model_mx smem_memory cascade smesh_test_perf -lz -ltermcap -lpthread)
+set_target_properties(tb_mx_tag_integration PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/smesh")
+add_test(NAME smesh_rs_to_mem_mx_tag_integration COMMAND tb_mx_tag_integration)
+set_tests_properties(smesh_rs_to_mem_mx_tag_integration PROPERTIES
+  LABELS "integration;rs_to_mem;mx" TIMEOUT 30)
+
 # Run every default-size scenario with MX metadata enabled.
 foreach(case IN ITEMS
     probe_spad_stream probe_acc_narrow_stream probe_acc_full_stream
